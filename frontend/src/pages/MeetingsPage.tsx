@@ -19,7 +19,7 @@ import {
   Typography,
 } from '@mui/material'
 import { useCallback, useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { errorMessage } from '../api/client'
 import { meetingsApi, type MeetingFilters } from '../api/meetings'
 import type { Meeting, Paginated } from '../api/types'
@@ -31,6 +31,7 @@ const PAGE_SIZE = 25
 
 export default function MeetingsPage() {
   const [params, setParams] = useSearchParams()
+  const navigate = useNavigate()
   const [data, setData] = useState<Paginated<Meeting> | null>(null)
   const [filters, setFilters] = useState<MeetingFilters>({})
   const [page, setPage] = useState(0)
@@ -137,7 +138,12 @@ export default function MeetingsPage() {
               {data?.results.map((m) => (
                 <TableRow key={m.meeting_id} hover>
                   <TableCell>
-                    <Typography variant="body2" sx={{ fontWeight: 500 }}>
+                    <Typography
+                      variant="body2"
+                      component={Link}
+                      to={`/meetings/${m.meeting_id}`}
+                      sx={{ fontWeight: 500, color: 'primary.main', textDecoration: 'none', display: 'block' }}
+                    >
                       {m.meeting_title}
                     </Typography>
                     <Typography variant="caption" color="text.secondary">
@@ -196,9 +202,11 @@ export default function MeetingsPage() {
           open
           meeting={editing}
           onClose={closeDialog}
-          onSaved={() => {
+          onSaved={(saved) => {
+            const created = !editing
             closeDialog()
-            load()
+            if (created) navigate(`/meetings/${saved.meeting_id}`)
+            else load()
           }}
         />
       )}

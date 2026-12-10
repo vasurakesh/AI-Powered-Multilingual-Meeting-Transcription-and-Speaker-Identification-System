@@ -3,6 +3,7 @@ import { RequireAuth } from './auth/RequireAuth'
 import { AppLayout } from './layout/AppLayout'
 import DashboardPage from './pages/DashboardPage'
 import LoginPage from './pages/LoginPage'
+import MeetingLivePage from './pages/MeetingLivePage'
 import MeetingsPage from './pages/MeetingsPage'
 import NotFoundPage from './pages/NotFoundPage'
 import ProfilePage from './pages/ProfilePage'
@@ -21,6 +22,7 @@ export default function App() {
       >
         <Route index element={<DashboardPage />} />
         <Route path="meetings" element={<MeetingsPage />} />
+        <Route path="meetings/:meetingId" element={<MeetingLivePage />} />
         <Route path="profile" element={<ProfilePage />} />
         <Route
           path="users"

@@ -31,11 +31,21 @@ export class RealtimeClient {
 
   async start() {
     this.stopped = false
+    window.addEventListener('online', this.reconnectNow)
     await this.connect()
+  }
+
+  /** Skip the backoff wait, e.g. when the browser reports the network is back. */
+  reconnectNow = () => {
+    if (this.stopped || this.socket) return
+    if (this.timer) clearTimeout(this.timer)
+    this.attempts = 0
+    void this.connect()
   }
 
   stop() {
     this.stopped = true
+    window.removeEventListener('online', this.reconnectNow)
     if (this.timer) clearTimeout(this.timer)
     this.socket?.close()
     this.socket = null

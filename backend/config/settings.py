@@ -63,6 +63,7 @@ INSTALLED_APPS = [
     "apps.core",
     "apps.accounts",
     "apps.meetings",
+    "apps.recordings",
 ]
 
 MIDDLEWARE = [
@@ -227,6 +228,24 @@ MODELS_ROOT = Path(env("MODELS_ROOT", str(BASE_DIR / "models")))
 MEETING_DEFAULT_MAX_SPEAKERS = env_int("MEETING_DEFAULT_MAX_SPEAKERS", 10)
 MEETING_MAX_SPEAKERS_LIMIT = env_int("MEETING_MAX_SPEAKERS_LIMIT", 20)
 AI_DEVICE = env("AI_DEVICE", "cpu")  # "cpu" or "cuda"; used from Phase 3
+
+# Audio recording (Phase 2)
+FFMPEG_BINARY = env("FFMPEG_BINARY", "ffmpeg")
+FFPROBE_BINARY = env("FFPROBE_BINARY", "ffprobe")
+AUDIO_CHUNK_MAX_BYTES = env_int("AUDIO_CHUNK_MAX_BYTES", 10 * 1024 * 1024)
+AUDIO_ALLOWED_MIME_TYPES = env_list("AUDIO_ALLOWED_MIME_TYPES", "audio/webm,audio/ogg,audio/mp4")
+AUDIO_FINAL_SAMPLE_RATE = env_int("AUDIO_FINAL_SAMPLE_RATE", 48000)
+# After Stop, wait this long without new chunks before finalizing a take whose last chunk is unknown.
+RECORDING_FINALIZE_GRACE_SECONDS = env_int("RECORDING_FINALIZE_GRACE_SECONDS", 60)
+# Finalize anyway (marking gaps) if chunks are still missing after this long.
+RECORDING_FINALIZE_MAX_WAIT_SECONDS = env_int("RECORDING_FINALIZE_MAX_WAIT_SECONDS", 1800)
+
+CELERY_BEAT_SCHEDULE = {
+    "recover-stalled-finalizations": {
+        "task": "recordings.recover_stalled_finalizations",
+        "schedule": 600.0,
+    },
+}
 
 # ---------------------------------------------------------------------------
 # Logging

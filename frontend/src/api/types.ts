@@ -44,6 +44,9 @@ export interface Meeting {
   duration: string | null
   recording_status: RecordingStatus
   processing_status: ProcessingStatus
+  audio_status: AudioStatus
+  audio_duration: number | null
+  audio_notes: string
   created_by: string
   shared_with: string[]
   can_edit: boolean
@@ -62,3 +65,29 @@ export type MeetingInput = Pick<
   | 'recording_consent'
   | 'shared_with'
 >
+
+export type AudioStatus = 'none' | 'receiving' | 'finalizing' | 'ready' | 'incomplete' | 'failed'
+
+export interface TakeSummary {
+  index: number
+  mime_type: string
+  chunks_received: number
+  assembled_through: number
+  final_sequence: number | null
+  start_offset: number
+  duration: number | null
+}
+
+export interface RecordingSummary {
+  meeting_id: string
+  recording_status: RecordingStatus
+  audio_status: AudioStatus
+  start_time: string | null
+  end_time: string | null
+  recorded_seconds: number
+  audio_duration: number | null
+  chunks_received: number
+  bytes_received: number
+  audio_notes: string
+  takes: TakeSummary[]
+}
