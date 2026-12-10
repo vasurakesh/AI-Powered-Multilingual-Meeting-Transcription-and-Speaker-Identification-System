@@ -96,7 +96,9 @@ export default function DashboardPage() {
             )}
             {recent?.map((m) => (
               <TableRow key={m.meeting_id} hover>
-                <TableCell>{m.meeting_title}</TableCell>
+                <TableCell>
+                  <Link to={`/meetings/${m.meeting_id}`}>{m.meeting_title}</Link>
+                </TableCell>
                 <TableCell>{formatDateTime(m.meeting_date)}</TableCell>
                 <TableCell>
                   <RecordingChip status={m.recording_status} />

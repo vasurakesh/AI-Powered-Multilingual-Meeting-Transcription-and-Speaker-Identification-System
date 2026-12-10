@@ -5,9 +5,8 @@ A self-hosted web application that records long office meetings, separates speak
 and shows a live, chronological, speaker-wise transcript. All AI runs locally
 (Faster-Whisper, Pyannote Audio); no audio or text is sent to cloud services.
 
-> **Status: Phase 1 of 8 (project setup and authentication).** Recording, speech
-> recognition, diarization and the live dashboard are built in later phases. See
-> [Roadmap](#roadmap).
+> **Status: Phase 2 of 8 (audio recording).** Speech recognition, diarization and the
+> live transcript are built in later phases. See [Roadmap](#roadmap).
 
 ## Architecture
 
@@ -62,6 +61,47 @@ Persistent volumes: `postgres_data`, `redis_data`, `recordings`, `exports`, `mod
 - **Tests and CI**: 29 backend tests (pytest), frontend tests (Vitest), lint, and a
   GitHub Actions workflow that also builds the Docker images.
 
+## What Phase 2 delivers: audio recording
+
+- **Live meeting page** (`/meetings/<meeting id>`), laid out as the spec describes: controls,
+  timer and microphone on the left, transcript area in the middle, audio and upload status on the right.
+- **Recording controls**: Start (asks for recording consent first), Pause, Resume, Stop.
+  The timer counts recorded time only; paused time is excluded.
+- **Microphone selection**: any input the browser sees (built-in, USB, conference-room
+  speakerphones), with switches for noise suppression, automatic gain and echo cancellation
+  (off by default, since speakerphones usually cancel echo themselves), and a level meter.
+- **Continuous chunked upload**: one `MediaRecorder` stream per meeting emits a chunk every
+  5 seconds. Each chunk is saved to the browser's IndexedDB **before** upload and removed only
+  after the server confirms it. Recording never waits for uploads or processing, so it keeps
+  going until the user presses Stop.
+- **Network interruptions**: uploads retry with exponential backoff (up to 30 s) and resume
+  at once when the browser comes back online. Chunks survive a page reload or browser crash
+  and upload when the meeting page is opened again.
+- **Interrupted meetings**: if the page is reloaded, the microphone is unplugged or the PC
+  restarts, the page offers **Continue recording**, which starts a new *take*. An unplugged
+  microphone switches to the default microphone automatically.
+- **Server storage**: chunks are written to the `recordings` volume, de-duplicated (safe to
+  retry), validated (type, size, file signature) and joined in order into one stream per take.
+  On Stop, a Celery task waits for chunks still in flight, then uses FFmpeg to join all takes
+  into `meeting.wav` (mono, 48 kHz, 16-bit; RF64 for recordings over 4 GB). Original chunks are kept.
+  Missing chunks are reported on the meeting instead of failing it.
+- **Live status over WebSocket** (`/ws/meetings/<id>/`): recording state and chunk arrivals
+  reach every viewer of the meeting without refreshing. Shared users can watch; only the owner
+  or an administrator can record.
+
+Known limits: on a reload or crash, up to one chunk (about 5 seconds) still buffered in the
+browser can be lost. Browsers only allow microphone access on HTTPS or `localhost`.
+
+### Storage layout
+
+```
+recordings/<meeting id>/take_001/000000.part   chunks as uploaded
+recordings/<meeting id>/take_001.webm          chunks of take 1 joined in order
+recordings/<meeting id>/meeting.wav            final recording (all takes)
+```
+
+Plan about 30 MB per hour for chunks plus 350 MB per hour for the 48 kHz WAV.
+
 ## Quick start (Docker)
 
 Requirements: Docker Engine 24+ with Docker Compose v2. 4 CPU cores and 8 GB RAM are
@@ -84,7 +124,7 @@ Useful commands:
 docker compose logs -f backend worker
 docker compose exec backend python manage.py createsuperuser
 docker compose exec backend python manage.py shell
-docker compose --profile beat up -d                     # also start Celery beat
+docker compose --profile beat up -d                     # also start Celery beat (re-queues stalled finalizations)
 docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d   # GPU worker
 ```
 
@@ -141,7 +181,7 @@ npm run lint
 npm run build
 ```
 
-## API overview (Phase 1)
+## API overview
 
 | Method | Path | Who | Purpose |
 |---|---|---|---|
@@ -153,6 +193,12 @@ npm run build
 | CRUD | `/api/auth/users/` | admin | User management (DELETE deactivates) |
 | POST | `/api/auth/users/{id}/set-password/` | admin | Reset a user's password |
 | CRUD | `/api/meetings/` | user | Meetings visible to the user; lookup by `meeting_id` |
+| GET | `/api/meetings/{id}/recording/` | viewer | Recording status and takes |
+| POST | `/api/meetings/{id}/recording/start/` | owner/admin | Start (`{"consent": true}` on first start) |
+| POST | `/api/meetings/{id}/recording/pause/`, `/resume/` | owner/admin | Pause / resume |
+| POST | `/api/meetings/{id}/recording/stop/` | owner/admin | Stop; body `{"final_sequences": {"1": 41}}` |
+| GET / POST | `/api/meetings/{id}/chunks/` | viewer / owner | List chunks / upload one (multipart: `take`, `sequence`, `start_offset`, `end_offset`, `mime_type`, `file`) |
+| WS | `/ws/meetings/{id}/?token=<access>` | viewer | Live recording events |
 | GET | `/api/audit-logs/` | admin | Audit trail |
 | GET | `/api/health/live/`, `/api/health/ready/` | anyone | Liveness / readiness (DB + Redis) |
 | WS | `/ws/ping/?token=<access>` | user | Authenticated WebSocket check |
@@ -180,8 +226,8 @@ Disk: plan roughly 1 GB per 10 hours of 16 kHz mono WAV, plus 5–10 GB for AI m
 
 ## Roadmap
 
-1. **Project setup**: Docker, React, Django, PostgreSQL, Redis, authentication ← *this phase*
-2. Audio recording: browser microphone capture, continuous chunked upload, storage
+1. **Project setup**: Docker, React, Django, PostgreSQL, Redis, authentication ✓
+2. **Audio recording**: browser microphone capture, continuous chunked upload, storage ← *this phase*
 3. Speech recognition: Faster-Whisper, English/Hindi, translation, timestamps
 4. Speaker diarization: Pyannote, consistent speaker IDs
 5. Live dashboard: WebSocket live transcript, speaker headings
@@ -192,7 +238,7 @@ Disk: plan roughly 1 GB per 10 hours of 16 kHz mono WAV, plus 5–10 GB for AI m
 ## Repository layout
 
 ```
-backend/            Django project (config/, apps/accounts, apps/meetings, apps/core)
+backend/            Django project (config/, apps/accounts, apps/meetings, apps/recordings, apps/core)
 frontend/           React + TypeScript (Vite) app, nginx config
 docker-compose.yml  Full stack (CPU)
 docker-compose.gpu.yml  Optional NVIDIA GPU override

@@ -14,6 +14,9 @@ export const theme = createTheme({
     h6: { fontWeight: 600 },
   },
   components: {
+    MuiCssBaseline: {
+      styleOverrides: { '@keyframes pulse': { '0%, 100%': { opacity: 1 }, '50%': { opacity: 0.3 } } },
+    },
     MuiButton: { defaultProps: { disableElevation: true }, styleOverrides: { root: { textTransform: 'none' } } },
     MuiPaper: { defaultProps: { elevation: 0 }, styleOverrides: { root: { border: '1px solid #e3e7ee' } } },
     MuiAppBar: { styleOverrides: { root: { border: 'none' } } },

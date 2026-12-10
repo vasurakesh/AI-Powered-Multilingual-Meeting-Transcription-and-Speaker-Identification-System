@@ -21,6 +21,15 @@ class ProcessingStatus(models.TextChoices):
     FAILED = "failed", "Failed"
 
 
+class AudioStatus(models.TextChoices):
+    NONE = "none", "No audio"
+    RECEIVING = "receiving", "Receiving chunks"
+    FINALIZING = "finalizing", "Finalizing"
+    READY = "ready", "Ready"
+    INCOMPLETE = "incomplete", "Ready, with gaps"
+    FAILED = "failed", "Failed"
+
+
 class TranscriptionMode(models.TextChoices):
     ENGLISH = "english", "English transcription"
     ORIGINAL_AND_ENGLISH = "original_and_english", "Original language + English"
@@ -67,6 +76,13 @@ class Meeting(models.Model):
     processing_status = models.CharField(
         max_length=16, choices=ProcessingStatus.choices, default=ProcessingStatus.PENDING, db_index=True
     )
+    audio_status = models.CharField(max_length=16, choices=AudioStatus.choices, default=AudioStatus.NONE, db_index=True)
+    audio_file = models.CharField(
+        max_length=512, blank=True, help_text="Final meeting WAV, relative to RECORDINGS_ROOT. Never served directly."
+    )
+    audio_duration = models.FloatField(null=True, blank=True, help_text="Seconds of recorded audio (pauses excluded).")
+    audio_notes = models.TextField(blank=True, help_text="Problems found while assembling the recording.")
+    stop_requested_at = models.DateTimeField(null=True, blank=True)
 
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="meetings_created")
     shared_with = models.ManyToManyField(
