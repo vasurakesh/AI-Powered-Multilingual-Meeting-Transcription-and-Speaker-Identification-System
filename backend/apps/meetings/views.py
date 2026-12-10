@@ -1,0 +1,46 @@
+from django.utils.dateparse import parse_date
+from rest_framework import viewsets
+from rest_framework.permissions import IsAuthenticated
+
+from apps.core import audit
+
+from .models import Meeting
+from .permissions import MeetingAccess
+from .serializers import MeetingSerializer
+
+
+class MeetingViewSet(viewsets.ModelViewSet):
+    """
+    CRUD for meetings, looked up by the public `meeting_id` UUID.
+    Users see meetings they own or that are shared with them; administrators see all.
+    Query params: `search` (title), `date_from`, `date_to` (YYYY-MM-DD), `status`.
+    """
+
+    serializer_class = MeetingSerializer
+    permission_classes = [IsAuthenticated, MeetingAccess]
+    lookup_field = "meeting_id"
+
+    def get_queryset(self):
+        qs = Meeting.objects.visible_to(self.request.user).select_related("created_by").prefetch_related("shared_with")
+        params = self.request.query_params
+        if search := params.get("search"):
+            qs = qs.filter(meeting_title__icontains=search)
+        if (date_from := parse_date(params.get("date_from") or "")) is not None:
+            qs = qs.filter(meeting_date__date__gte=date_from)
+        if (date_to := parse_date(params.get("date_to") or "")) is not None:
+            qs = qs.filter(meeting_date__date__lte=date_to)
+        if status := params.get("status"):
+            qs = qs.filter(recording_status=status)
+        return qs
+
+    def perform_create(self, serializer):
+        meeting = serializer.save(created_by=self.request.user)
+        audit.record(self.request, "meeting.created", target=meeting)
+
+    def perform_update(self, serializer):
+        meeting = serializer.save()
+        audit.record(self.request, "meeting.updated", target=meeting)
+
+    def perform_destroy(self, instance):
+        audit.record(self.request, "meeting.deleted", target=instance, metadata={"title": instance.meeting_title})
+        instance.delete()

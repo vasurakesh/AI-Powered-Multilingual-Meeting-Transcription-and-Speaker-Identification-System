@@ -1,0 +1,26 @@
+# Environment
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+backend/db.sqlite3
+backend/media/
+backend/staticfiles/
+backend/models/
+
+# Node
+node_modules/
+frontend/dist/
+coverage/
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store

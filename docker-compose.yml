@@ -1,0 +1,99 @@
+# MeetScribe: full stack. CPU mode by default.
+# GPU mode:  docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d
+name: meetscribe
+
+x-backend-common: &backend-common
+  build:
+    context: ./backend
+  image: meetscribe-backend:latest
+  env_file: .env
+  environment:
+    DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+    REDIS_URL: redis://redis:6379/0
+    MEDIA_ROOT: /data
+    RECORDINGS_ROOT: /data/recordings
+    EXPORTS_ROOT: /data/exports
+    MODELS_ROOT: /data/models
+    HF_HOME: /data/models/huggingface
+  volumes:
+    - recordings:/data/recordings
+    - exports:/data/exports
+    - models:/data/models
+  restart: unless-stopped
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  backend:
+    <<: *backend-common
+    command: ["web"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/health/ready/"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+
+  worker:
+    <<: *backend-common
+    command: ["worker"]
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A config inspect ping -d celery@$${HOSTNAME} --timeout 10 | grep -q pong"]
+      interval: 60s
+      timeout: 20s
+      retries: 3
+      start_period: 30s
+
+  # Scheduled jobs (retention clean-up etc.). Enable with: --profile beat
+  beat:
+    <<: *backend-common
+    command: ["beat"]
+    profiles: ["beat"]
+
+  frontend:
+    build:
+      context: ./frontend
+    image: meetscribe-frontend:latest
+    ports:
+      - "${HTTP_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  redis_data:
+  recordings:
+  exports:
+  models:

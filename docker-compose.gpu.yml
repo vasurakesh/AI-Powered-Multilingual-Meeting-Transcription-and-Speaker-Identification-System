@@ -1,0 +1,14 @@
+# Optional GPU override. Requires an NVIDIA GPU and the NVIDIA Container Toolkit.
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d
+# Without this file everything runs on CPU, so a GPU is never required to start.
+services:
+  worker:
+    environment:
+      AI_DEVICE: cuda
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: ${GPU_COUNT:-1}
+              capabilities: [gpu]
