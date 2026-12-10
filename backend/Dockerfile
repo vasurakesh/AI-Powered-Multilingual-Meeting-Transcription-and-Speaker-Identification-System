@@ -16,6 +16,11 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 
+# GPU build (docker-compose.gpu.yml sets GPU=true): CUDA 12 libraries for CTranslate2 / Faster-Whisper.
+ARG GPU=false
+RUN if [ "$GPU" = "true" ]; then pip install "nvidia-cublas-cu12" "nvidia-cudnn-cu12==9.*"; fi
+ENV LD_LIBRARY_PATH=/usr/local/lib/python3.12/site-packages/nvidia/cublas/lib:/usr/local/lib/python3.12/site-packages/nvidia/cudnn/lib
+
 COPY . .
 RUN chmod +x docker/entrypoint.sh \
     && mkdir -p /data/recordings /data/exports /data/models /app/staticfiles \

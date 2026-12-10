@@ -20,6 +20,13 @@ class RecordingTake(models.Model):
     final_sequence = models.PositiveIntegerField(null=True, blank=True, help_text="Last sequence, sent on Stop.")
     start_offset = models.FloatField(default=0, help_text="Meeting-timeline seconds where this take begins.")
     duration = models.FloatField(null=True, blank=True, help_text="Measured when the recording is finalized.")
+    final_offset = models.FloatField(
+        null=True, blank=True, help_text="Where this take starts inside meeting.wav (measured at finalization)."
+    )
+    # Live speech recognition progress (Phase 3)
+    asr_until = models.FloatField(default=0, help_text="Seconds of this take already transcribed.")
+    asr_lock_until = models.DateTimeField(null=True, blank=True)
+    asr_error = models.TextField(blank=True)
     last_chunk_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 

@@ -56,6 +56,7 @@ def recording_summary(meeting: Meeting) -> dict:
         "meeting_id": str(meeting.meeting_id),
         "recording_status": meeting.recording_status,
         "audio_status": meeting.audio_status,
+        "processing_status": meeting.processing_status,
         "start_time": meeting.start_time.isoformat() if meeting.start_time else None,
         "end_time": meeting.end_time.isoformat() if meeting.end_time else None,
         "recorded_seconds": agg["recorded"] or 0.0,
@@ -72,6 +73,7 @@ def recording_summary(meeting: Meeting) -> dict:
                 "final_sequence": t.final_sequence,
                 "start_offset": t.start_offset,
                 "duration": t.duration,
+                "transcribed_seconds": round(t.asr_until, 2),
             }
             for t in takes
         ],
@@ -250,6 +252,11 @@ def receive_chunk(meeting: Meeting, chunk: ChunkInput) -> ChunkResult:
         take.save()
         assembled_through = take.next_sequence - 1
 
+    if assembled_through >= 0:
+        from apps.transcription.tasks import request_transcription
+
+        transaction.on_commit(lambda: request_transcription(take))
+
     payload = {
         "take": take.index,
         "sequence": chunk.sequence,
@@ -353,8 +360,8 @@ def finalize(meeting: Meeting) -> Meeting:
         unassembled = take.chunks.filter(processing_status=ChunkStatus.STORED).count()
         if unassembled:
             notes.append(f"take {take.index}: {unassembled} chunk(s) after a gap could not be joined")
-        take.start_offset = offset
-        take.save(update_fields=["duration", "start_offset"])
+        take.final_offset = offset
+        take.save(update_fields=["duration", "final_offset"])
         offset += take.duration
         inputs.append(stream)
 
@@ -386,5 +393,9 @@ def finalize(meeting: Meeting) -> Meeting:
         update_fields=["audio_file", "audio_duration", "duration", "audio_status", "audio_notes", "updated_at"]
     )
     broadcast(meeting, "recording.status", recording_summary(meeting))
+    if settings.ASR_ENABLED:
+        from apps.transcription.tasks import transcribe_meeting_task
+
+        transcribe_meeting_task.delay(meeting.pk)
     logger.info("Meeting %s finalized: %.1fs of audio from %d take(s)", meeting.meeting_id, duration, len(inputs))
     return meeting

@@ -125,3 +125,25 @@ describe('ChunkUploader', () => {
     expect(uploader.getStatus()).toMatchObject({ uploaded: 1, failed: 1 })
   })
 })
+
+describe('mergeSegments', async () => {
+  const { mergeSegments } = await import('../api/transcript')
+  const seg = (id: number, start: number) => ({
+    id,
+    start_timestamp: start,
+    end_timestamp: start + 1,
+    original_language: 'en',
+    is_mixed_language: false,
+    language_probability: null,
+    original_text: `s${id}`,
+    english_text: `s${id}`,
+    speaker_id: null,
+    source: 'live' as const,
+    is_final: false,
+    is_manually_edited: false,
+  })
+  it('keeps chronological order and ignores duplicates', () => {
+    const merged = mergeSegments([seg(1, 0), seg(3, 10)], [seg(2, 5), seg(3, 10), seg(4, 2)])
+    expect(merged.map((s) => s.id)).toEqual([1, 4, 2, 3])
+  })
+})
