@@ -28,6 +28,7 @@ class AudioStatus(models.TextChoices):
     READY = "ready", "Ready"
     INCOMPLETE = "incomplete", "Ready, with gaps"
     FAILED = "failed", "Failed"
+    DELETED = "deleted", "Deleted by the retention policy"
 
 
 class TranscriptionMode(models.TextChoices):

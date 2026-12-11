@@ -18,7 +18,7 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { errorMessage } from '../api/client'
 import { meetingsApi, type MeetingFilters } from '../api/meetings'
@@ -27,6 +27,7 @@ import { DownloadMenu } from '../components/DownloadMenu'
 import { MeetingDialog } from '../components/MeetingDialog'
 import { ProcessingChip, RecordingChip } from '../components/StatusChip'
 import { formatDateTime } from '../lib/format'
+import { formatDuration } from '../recording/clock'
 
 const PAGE_SIZE = 25
 
@@ -67,9 +68,17 @@ export default function MeetingsPage() {
     }
   }
 
-  const updateFilter = (key: keyof MeetingFilters, value: string) => {
-    setPage(0)
-    setFilters((f) => ({ ...f, [key]: value || undefined }))
+  // Text filters wait for a pause in typing, so a transcript search does not run on every key.
+  const typing = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(typing.current), [])
+  const updateFilter = (key: keyof MeetingFilters, value: string, delay = 0) => {
+    clearTimeout(typing.current)
+    const apply = () => {
+      setPage(0)
+      setFilters((f) => ({ ...f, [key]: value.trim() || undefined }))
+    }
+    if (delay) typing.current = setTimeout(apply, delay)
+    else apply()
   }
 
   return (
@@ -92,8 +101,21 @@ export default function MeetingsPage() {
           <TextField
             label="Search by title"
             size="small"
-            onChange={(e) => updateFilter('search', e.target.value)}
+            onChange={(e) => updateFilter('search', e.target.value, 300)}
             sx={{ flex: 2 }}
+          />
+          <TextField
+            label="Words said in the meeting"
+            size="small"
+            onChange={(e) => updateFilter('transcript', e.target.value, 400)}
+            sx={{ flex: 2 }}
+          />
+          <TextField
+            label="Speaker"
+            placeholder="Name or Person 3"
+            size="small"
+            onChange={(e) => updateFilter('speaker', e.target.value, 300)}
+            sx={{ flex: 1 }}
           />
           <TextField
             label="From"
@@ -121,6 +143,7 @@ export default function MeetingsPage() {
               <TableRow>
                 <TableCell>Title</TableCell>
                 <TableCell>Date</TableCell>
+                <TableCell>Duration</TableCell>
                 <TableCell>Participants</TableCell>
                 <TableCell>Owner</TableCell>
                 <TableCell>Recording</TableCell>
@@ -131,7 +154,7 @@ export default function MeetingsPage() {
             <TableBody>
               {data?.results.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={7}>
+                  <TableCell colSpan={8}>
                     <Typography color="text.secondary">No meetings found.</Typography>
                   </TableCell>
                 </TableRow>
@@ -150,8 +173,21 @@ export default function MeetingsPage() {
                     <Typography variant="caption" color="text.secondary">
                       ID {m.meeting_id}
                     </Typography>
+                    {m.transcript_match && (
+                      <Typography
+                        variant="body2"
+                        color="text.secondary"
+                        data-testid="transcript-match"
+                        sx={{ mt: 0.5, maxWidth: 520, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                      >
+                        [{formatDuration(m.transcript_match.start)}]{' '}
+                        {m.transcript_match.speaker && <strong>{m.transcript_match.speaker}: </strong>}
+                        {m.transcript_match.text}
+                      </Typography>
+                    )}
                   </TableCell>
                   <TableCell>{formatDateTime(m.meeting_date)}</TableCell>
+                  <TableCell>{m.audio_duration ? formatDuration(m.audio_duration) : '—'}</TableCell>
                   <TableCell>{m.expected_participants}</TableCell>
                   <TableCell>{m.created_by}</TableCell>
                   <TableCell>

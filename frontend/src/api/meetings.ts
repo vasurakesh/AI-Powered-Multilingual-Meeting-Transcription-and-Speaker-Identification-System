@@ -6,6 +6,10 @@ export interface MeetingFilters {
   date_from?: string
   date_to?: string
   status?: string
+  /** Words said in the meeting (original or English). */
+  transcript?: string
+  /** Speaker name, or "Person 3". */
+  speaker?: string
   page?: number
 }
 

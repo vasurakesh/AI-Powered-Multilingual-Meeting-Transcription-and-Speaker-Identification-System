@@ -1,3 +1,5 @@
+import AnalyticsIcon from '@mui/icons-material/InsightsOutlined'
+import SettingsIcon from '@mui/icons-material/SettingsOutlined'
 import DashboardIcon from '@mui/icons-material/SpaceDashboardOutlined'
 import EventNoteIcon from '@mui/icons-material/EventNoteOutlined'
 import GroupIcon from '@mui/icons-material/GroupOutlined'
@@ -35,7 +37,9 @@ const DRAWER_WIDTH = 240
 const NAV = [
   { to: '/', label: 'Dashboard', icon: <DashboardIcon />, end: true },
   { to: '/meetings', label: 'Meetings', icon: <EventNoteIcon /> },
+  { to: '/analytics', label: 'Analytics', icon: <AnalyticsIcon /> },
   { to: '/users', label: 'User management', icon: <GroupIcon />, adminOnly: true },
+  { to: '/system', label: 'System', icon: <SettingsIcon />, adminOnly: true },
 ]
 
 const REALTIME_LABEL = { open: 'Live link connected', connecting: 'Connecting…', closed: 'Live link offline' } as const

@@ -24,3 +24,7 @@ coverage/
 .idea/
 .vscode/
 .DS_Store
+
+# Local backups and Redis dumps
+backups/
+dump.rdb

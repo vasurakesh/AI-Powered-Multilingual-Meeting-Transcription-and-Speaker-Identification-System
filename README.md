@@ -33,7 +33,8 @@ PostgreSQL     Redis ── channel layer + Celery broker
 | `backend`  | Django REST API, WebSockets, admin; runs migrations on start    |
 | `worker`   | Celery worker for background jobs (assembling recordings)        |
 | `asr-worker` | Celery worker running Faster-Whisper (one model per container)  |
-| `beat`     | Celery beat (optional, `--profile beat`) for scheduled jobs     |
+| `beat`     | Celery beat: recovery of interrupted work, retention policy     |
+| `db-backup` | Database backup to `./backups` every 24 h (kept 14 days)       |
 | `db`       | PostgreSQL 16                                                   |
 | `redis`    | Redis 7 (Channels layer and Celery broker)                      |
 
@@ -383,7 +384,6 @@ Useful commands:
 docker compose logs -f backend worker
 docker compose exec backend python manage.py createsuperuser
 docker compose exec backend python manage.py shell
-docker compose --profile beat up -d                     # also start Celery beat (re-queues stalled finalizations and refinements)
 docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d   # GPU worker
 ```
 
@@ -517,12 +517,17 @@ npm run build
 | GET / POST | `/api/meetings/{id}/exports/` | viewer | List exports / request one: `{"file_type": "pdf", "mode": "original_and_english", "timestamps": "clock", "tz": "Asia/Kolkata"}` (200 when ready, 202 while building). Types: `pdf`, `docx`, `txt`, `srt`, `json`, `wav`, `mp3`, `original` |
 | GET | `/api/meetings/{id}/exports/{export_id}/` | viewer | Export status; `download_url` once ready |
 | GET | `/api/downloads/{token}/` | signed link | The file itself (link expires after `EXPORT_LINK_SECONDS`) |
+| GET | `/api/analytics/?date_from=&date_to=` | user | Totals, recording hours by month and per-meeting speakers/turns, for the meetings the user can see |
+| GET | `/api/analytics/meetings/{id}/` | viewer | Speaker-wise speaking time, share of the meeting, turns, average and longest turn |
+| GET | `/api/system/` | admin | Effective configuration, workers, waiting tasks and disk space |
 | WS | `/ws/meetings/{id}/?token=<access>` | viewer | Live `recording.status`, `transcript.segment`, `transcript.progress`, `speakers.updated`, `refine.progress` and `transcript.refined` events |
 | GET | `/api/audit-logs/` | admin | Audit trail |
 | GET | `/api/health/live/`, `/api/health/ready/` | anyone | Liveness / readiness (DB + Redis) |
 | WS | `/ws/ping/?token=<access>` | user | Authenticated WebSocket check |
 
-Meeting list filters: `search`, `date_from`, `date_to` (YYYY-MM-DD), `status`.
+Meeting list filters: `search` (title), `date_from`, `date_to` (YYYY-MM-DD), `status`,
+`transcript` (words said, original or English; each result then has `transcript_match`) and
+`speaker` (a speaker name, or `Person 3`).
 
 ## Configuration
 
@@ -530,7 +535,9 @@ All settings come from environment variables; see [`.env.example`](.env.example)
 full list with comments. Key ones: `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`,
 `CSRF_TRUSTED_ORIGINS`, `POSTGRES_*`, `JWT_ACCESS_MINUTES`, `JWT_REFRESH_HOURS`,
 `WEB_CONCURRENCY`, `CELERY_CONCURRENCY`, `AI_DEVICE`, `MEETING_DEFAULT_MAX_SPEAKERS`,
-`HF_HUB_OFFLINE`, `REFINE_ENABLED`, `REFINE_TRANSCRIBE`, `REFINE_WHISPER_MODEL`, `TRANSCRIPT_REMOVE_FILLERS`, `EXPORT_LINK_SECONDS`.
+`HF_HUB_OFFLINE`, `REFINE_ENABLED`, `REFINE_TRANSCRIBE`, `REFINE_WHISPER_MODEL`, `TRANSCRIPT_REMOVE_FILLERS`, `EXPORT_LINK_SECONDS`,
+`RETENTION_AUDIO_DAYS`, `RETENTION_MEETING_DAYS`, `RETENTION_EXPORT_DAYS`, `KEEP_CHUNK_FILES`,
+`BACKUP_INTERVAL_HOURS`, `BACKUP_KEEP_DAYS`.
 
 ## Hardware requirements
 
@@ -552,16 +559,17 @@ Disk: plan roughly 1 GB per 10 hours of 16 kHz mono WAV, plus 5–10 GB for AI m
 4. **Speaker diarization**: Pyannote embeddings, consistent speaker IDs, speaker management ✓
 5. **Live dashboard**: live speaker-wise transcript, processing progress, viewers, reconnection ✓
 6. **Post-processing**: full re-transcription, whole-meeting speaker matching, transcript editing, offline installation ✓
-7. **Download and export**: WAV/MP3/original, TXT/DOCX/PDF/SRT/JSON, signed download links ← *this phase*
-8. Testing and optimisation: long meetings, WER/DER measurement, production hardening
+7. **Download and export**: WAV/MP3/original, TXT/DOCX/PDF/SRT/JSON, signed download links ✓
+8. **Testing and optimisation**: measured accuracy and load ([docs/TESTING.md](docs/TESTING.md)), transcript search, analytics, backups, retention ← *this phase*
 
 ## Repository layout
 
 ```
-backend/            Django project (config/, apps/accounts, apps/meetings, apps/recordings, apps/transcription, apps/speakers, apps/core)
+backend/            Django project (config/, apps/accounts, meetings, recordings, transcription, speakers, exports, analytics, evaluation, core)
 frontend/           React + TypeScript (Vite) app, nginx config
 nginx/              HTTPS entry point (Dockerfile, config template, certificate script, certs/)
-scripts/            offline-bundle.sh (build on a PC with internet) and offline-install.sh (run on the offline server)
+scripts/            offline-bundle.sh / offline-install.sh, db-backup.sh, restore-db.sh, backup-files.sh, eval/build_test_meetings.py
+docs/TESTING.md     How the application was tested and the measured results
 docker-compose.yml  Full stack (CPU)
 docker-compose.gpu.yml  Optional NVIDIA GPU override
 .env.example        Sample configuration

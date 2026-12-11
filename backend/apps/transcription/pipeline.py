@@ -212,6 +212,22 @@ def _recognize_clip(clip, prompts, previous_language) -> tuple[engine.LanguageGu
     return (guess, results) if results else None
 
 
+# Whisper's segment times are quantised and tend to start late and end early (by 0.2-0.4 s on
+# the Phase 8 test meetings); the voice-activity boundaries of the clip are more precise. Whisper's
+# own times win only when they disagree by more than this, i.e. the clip has a stretch of
+# non-speech that Whisper skipped.
+BOUNDARY_TRUST_SECONDS = 1.0
+
+
+def speech_bounds(results, piece_seconds: float) -> tuple[float, float]:
+    """Start and end of the recognised speech within a clip, in seconds."""
+    first = results[0].start
+    last = max(results[-1].end, first)
+    start = first if first > BOUNDARY_TRUST_SECONDS else 0.0
+    end = last if piece_seconds - last > BOUNDARY_TRUST_SECONDS else piece_seconds
+    return start, max(end, start)
+
+
 def hear(
     audio: np.ndarray, timeline: float, prompts: dict[str, str], previous_language: str | None
 ) -> Iterator[tuple[list[Heard], list[diarize.LocalVoice] | None]]:
@@ -238,10 +254,11 @@ def hear(
             text = " ".join(r.text for r in results).strip()
             english = text if guess.code == "en" else engine.translate_to_english(piece, guess.code)
             offset = timeline + utt.start + turn.start
+            start_in, end_in = speech_bounds(results, len(piece) / SAMPLE_RATE)
             heard.append(
                 Heard(
-                    start=offset + results[0].start,
-                    end=offset + max(results[-1].end, results[0].start),
+                    start=offset + start_in,
+                    end=offset + end_in,
                     language=guess,
                     text=text,
                     english=english,

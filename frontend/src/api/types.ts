@@ -50,8 +50,17 @@ export interface Meeting {
   created_by: string
   shared_with: string[]
   can_edit: boolean
+  /** Only with a transcript search: the first place the words were said. */
+  transcript_match?: TranscriptMatch | null
   created_at: string
   updated_at: string
+}
+
+export interface TranscriptMatch {
+  segment_id: number
+  start: number
+  speaker: string | null
+  text: string
 }
 
 export type MeetingInput = Pick<
@@ -66,7 +75,7 @@ export type MeetingInput = Pick<
   | 'shared_with'
 >
 
-export type AudioStatus = 'none' | 'receiving' | 'finalizing' | 'ready' | 'incomplete' | 'failed'
+export type AudioStatus = 'none' | 'receiving' | 'finalizing' | 'ready' | 'incomplete' | 'failed' | 'deleted'
 
 export interface TakeSummary {
   index: number

@@ -425,6 +425,10 @@ def finalize(meeting: Meeting) -> Meeting:
         update_fields=["audio_file", "audio_duration", "duration", "audio_status", "audio_notes", "updated_at"]
     )
     broadcast(meeting, "recording.status", recording_summary(meeting))
+    if meeting.audio_status == AudioStatus.READY and not settings.KEEP_CHUNK_FILES:
+        from .retention import remove_chunk_files
+
+        remove_chunk_files(meeting)  # every chunk is in the take streams; nothing else reads them
     if settings.ASR_ENABLED:
         from apps.transcription.tasks import transcribe_meeting_task
 

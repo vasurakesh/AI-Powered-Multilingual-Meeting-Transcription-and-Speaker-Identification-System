@@ -122,7 +122,9 @@ export function DownloadMenu({ meeting, mode, hasTranscript = true, compact = fa
         {AUDIO.map((a) => item(a, audioReady))}
         {!audioReady && (
           <Typography variant="caption" color="text.secondary" sx={{ px: 2, display: 'block' }}>
-            Available a few seconds after the meeting is stopped.
+            {meeting.audio_status === 'deleted'
+              ? 'The recording was deleted by the retention policy.'
+              : 'Available a few seconds after the meeting is stopped.'}
           </Typography>
         )}
       </Menu>

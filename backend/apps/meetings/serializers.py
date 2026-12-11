@@ -13,6 +13,7 @@ class MeetingSerializer(serializers.ModelSerializer):
         slug_field="username", many=True, queryset=User.objects.filter(is_active=True), required=False
     )
     can_edit = serializers.SerializerMethodField()
+    transcript_match = serializers.SerializerMethodField()
 
     class Meta:
         model = Meeting
@@ -36,6 +37,7 @@ class MeetingSerializer(serializers.ModelSerializer):
             "created_by",
             "shared_with",
             "can_edit",
+            "transcript_match",
             "created_at",
             "updated_at",
         ]
@@ -59,6 +61,29 @@ class MeetingSerializer(serializers.ModelSerializer):
     def get_can_edit(self, obj) -> bool:
         request = self.context.get("request")
         return bool(request and obj.can_edit(request.user))
+
+    def get_transcript_match(self, obj) -> dict | None:
+        """With `?transcript=`: the first place the words were said, for the meeting list."""
+        query = self.context.get("transcript_query")
+        if not query:
+            return None
+        from django.db.models import Q
+
+        segment = (
+            obj.segments.filter(Q(original_text__icontains=query) | Q(english_text__icontains=query))
+            .select_related("speaker")
+            .order_by("start_timestamp", "id")
+            .first()
+        )
+        if segment is None:
+            return None
+        text = segment.original_text if query.lower() in segment.original_text.lower() else segment.english_text
+        return {
+            "segment_id": segment.pk,
+            "start": segment.start_timestamp,
+            "speaker": segment.speaker.display_name if segment.speaker else None,
+            "text": text,
+        }
 
     def validate_max_speakers(self, value):
         limit = settings.MEETING_MAX_SPEAKERS_LIMIT
