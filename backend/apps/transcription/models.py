@@ -18,8 +18,12 @@ class TranscriptSegment(models.Model):
 
     meeting = models.ForeignKey(Meeting, on_delete=models.CASCADE, related_name="segments")
     take = models.ForeignKey(RecordingTake, on_delete=models.SET_NULL, null=True, blank=True, related_name="segments")
-    # Speaker assignment arrives with diarization (Phase 4).
-    speaker_id = models.BigIntegerField(null=True, blank=True)
+    speaker = models.ForeignKey(
+        "speakers.Speaker", on_delete=models.SET_NULL, null=True, blank=True, related_name="segments"
+    )
+    speaker_is_manual = models.BooleanField(
+        default=False, help_text="Speaker was assigned by a person; automatic refinement keeps it."
+    )
     start_timestamp = models.FloatField()
     end_timestamp = models.FloatField()
     original_language = models.CharField(max_length=16, help_text="ISO 639-1 code detected for this audio.")
@@ -41,6 +45,7 @@ class TranscriptSegment(models.Model):
         indexes = [
             models.Index(fields=["meeting", "start_timestamp"], name="segment_meeting_time_idx"),
             models.Index(fields=["meeting", "source"], name="segment_meeting_source_idx"),
+            models.Index(fields=["meeting", "speaker"], name="segment_meeting_speaker_idx"),
         ]
         constraints = [
             models.CheckConstraint(

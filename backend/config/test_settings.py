@@ -16,3 +16,4 @@ STATIC_ROOT.mkdir(parents=True, exist_ok=True)  # noqa: F405
 REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"] = {"login": "1000/min"}  # noqa: F405
 
 ASR_ENABLED = False  # transcription tests enable it explicitly with a fake engine
+DIARIZATION_ENABLED = False  # tests that need it use a fake embedder

@@ -20,3 +20,7 @@ psycopg[binary]>=3.2,<4
 
 # Speech recognition (runs locally; models are downloaded once to the model volume)
 faster-whisper>=1.1,<2
+
+# Speaker diarization (Pyannote speaker embeddings). PyTorch itself is installed first,
+# from the CPU or CUDA wheel index (see Dockerfile), to keep the CPU image small.
+pyannote.audio>=4.0,<5

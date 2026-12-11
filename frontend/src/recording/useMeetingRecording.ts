@@ -2,8 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { errorMessage } from '../api/client'
 import { meetingsApi } from '../api/meetings'
 import { recordingApi } from '../api/recording'
+import { speakersApi, type SpeakersEvent } from '../api/speakers'
 import { fromEvent, mergeSegments, transcriptApi, type SegmentEvent } from '../api/transcript'
-import type { Meeting, RecordingSummary, TranscriptSegment } from '../api/types'
+import type { Meeting, RecordingSummary, Speaker, TranscriptSegment } from '../api/types'
+import { applyMerge } from '../lib/speakers'
 import { chunkStore, requestPersistentStorage } from './chunkStore'
 import { DEFAULT_PROCESSING, listMicrophones, MeetingRecorder, type ProcessingOptions } from './recorder'
 import { backoffDelay, ChunkUploader, type UploaderStatus } from './uploader'
@@ -51,6 +53,7 @@ export function useMeetingRecording(meetingId: string) {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [segments, setSegments] = useState<TranscriptSegment[]>([])
   const segmentsRef = useRef<TranscriptSegment[]>([])
+  const [speakers, setSpeakers] = useState<Speaker[]>([])
 
   const recorderRef = useRef<MeetingRecorder | null>(null)
   const uploaderRef = useRef<ChunkUploader | null>(null)
@@ -76,12 +79,55 @@ export function useMeetingRecording(meetingId: string) {
     addSegments(rows)
   }, [meetingId, addSegments])
 
+  const loadSpeakers = useCallback(async () => {
+    const list = await speakersApi.list(meetingId).catch(() => null)
+    if (list) setSpeakers(list)
+  }, [meetingId])
+
+  const remapMerged = useCallback((source: number, target: number) => {
+    segmentsRef.current = applyMerge(segmentsRef.current, source, target)
+    setSegments(segmentsRef.current)
+  }, [])
+
+  const renameSpeaker = useCallback(
+    async (speakerId: number, name: string) => {
+      const updated = await speakersApi.rename(meetingId, speakerId, name)
+      setSpeakers((list) => list.map((s) => (s.id === updated.id ? updated : s)))
+    },
+    [meetingId],
+  )
+
+  const mergeSpeakers = useCallback(
+    async (source: number, target: number) => {
+      setSpeakers(await speakersApi.merge(meetingId, source, target))
+      remapMerged(source, target)
+    },
+    [meetingId, remapMerged],
+  )
+
+  /** Correct the speaker of some segments (one turn); 'new' gives them a new speaker together. */
+  const reassignSegments = useCallback(
+    async (segmentIds: number[], speakerId: number | 'new') => {
+      let target = speakerId
+      const updated: TranscriptSegment[] = []
+      for (const id of segmentIds) {
+        const seg = await speakersApi.reassign(meetingId, id, target)
+        updated.push(seg)
+        if (seg.speaker_id != null) target = seg.speaker_id
+      }
+      addSegments(updated)
+      await loadSpeakers()
+    },
+    [meetingId, addSegments, loadSpeakers],
+  )
+
   const refresh = useCallback(async () => {
     const [m, s] = await Promise.all([meetingsApi.get(meetingId), recordingApi.status(meetingId)])
     setMeeting(m)
     setSummary(s)
+    void loadSpeakers()
     return { m, s }
-  }, [meetingId])
+  }, [meetingId, loadSpeakers])
 
   useEffect(() => {
     unmounted.current = false
@@ -316,8 +362,15 @@ export function useMeetingRecording(meetingId: string) {
       addSegments([fromEvent(data as SegmentEvent)])
       return
     }
+    if (event.event === 'speakers.updated') {
+      const e = data as SpeakersEvent
+      setSpeakers(e.speakers)
+      if (e.merged) remapMerged(e.merged.source, e.merged.target)
+      return
+    }
     if (event.event === 'recording.status') {
       void catchUpTranscript()
+      void loadSpeakers()
       setSummary(event as RecordingSummary)
       setMeeting((m) =>
         m
@@ -337,10 +390,14 @@ export function useMeetingRecording(meetingId: string) {
         s ? { ...s, chunks_received: s.chunks_received + 1, recorded_seconds: Math.max(s.recorded_seconds, chunk.end) } : s,
       )
     }
-  }, [addSegments, catchUpTranscript])
+  }, [addSegments, catchUpTranscript, loadSpeakers, remapMerged])
 
   return {
     segments,
+    speakers,
+    renameSpeaker,
+    mergeSpeakers,
+    reassignSegments,
     meeting,
     summary,
     loadError,

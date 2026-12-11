@@ -20,7 +20,7 @@ case "$1" in
   worker)
     case "${CELERY_QUEUES:-default}" in
       *asr*)
-        # Fetch the Whisper model into the models volume on first start (skipped if already there).
+        # Fetch the Whisper and speaker models into the models volume on first start (skipped if already there).
         if [ "${ASR_ENABLED:-true}" != "false" ]; then
           python manage.py download_models || echo "Model download failed; transcription will retry when a task runs."
         fi

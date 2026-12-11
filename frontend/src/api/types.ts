@@ -103,7 +103,21 @@ export interface TranscriptSegment {
   original_text: string
   english_text: string
   speaker_id: number | null
+  speaker_is_manual: boolean
   source: 'live' | 'final'
   is_final: boolean
   is_manually_edited: boolean
+}
+
+/** A voice detected in a meeting ("Person 1", ...), optionally renamed. */
+export interface Speaker {
+  id: number
+  speaker_code: number
+  label: string
+  speaker_name: string
+  display_name: string
+  total_speaking_duration: number
+  segment_count: number
+  turn_count: number
+  created_at: string
 }

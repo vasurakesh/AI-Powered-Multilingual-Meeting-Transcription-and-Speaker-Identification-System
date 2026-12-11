@@ -65,6 +65,7 @@ INSTALLED_APPS = [
     "apps.meetings",
     "apps.recordings",
     "apps.transcription",
+    "apps.speakers",
 ]
 
 MIDDLEWARE = [
@@ -259,6 +260,24 @@ ASR_MIN_PAUSE_MS = env_int("ASR_MIN_PAUSE_MS", 500)
 # A pause at least this long starts a new utterance (language is detected per utterance).
 ASR_UTTERANCE_PAUSE_MS = env_int("ASR_UTTERANCE_PAUSE_MS", 700)
 ASR_MAX_UTTERANCE_SECONDS = float(env("ASR_MAX_UTTERANCE_SECONDS", "25"))
+
+# Speaker diarization (Phase 4) - Pyannote speaker embeddings, fully local
+DIARIZATION_ENABLED = env_bool("DIARIZATION_ENABLED", True)
+# Ungated, CC-BY-4.0 speaker-embedding model (or a local path). No Hugging Face token needed.
+DIARIZATION_EMBEDDING_MODEL = env("DIARIZATION_EMBEDDING_MODEL", "pyannote/wespeaker-voxceleb-resnet34-LM")
+DIARIZATION_DEVICE = env("DIARIZATION_DEVICE", AI_DEVICE)
+# Default upper bound on speakers per meeting (each meeting can set its own max_speakers).
+DIARIZATION_MAX_SPEAKERS = env_int("DIARIZATION_MAX_SPEAKERS", 10)
+# Cosine similarity a voice needs to a known speaker's profile to be that speaker.
+DIARIZATION_MATCH_THRESHOLD = float(env("DIARIZATION_MATCH_THRESHOLD", "0.45"))
+# Speaker changes inside an utterance: windows closer than this (cosine distance) are the same voice.
+DIARIZATION_CHANGE_THRESHOLD = float(env("DIARIZATION_CHANGE_THRESHOLD", "0.7"))
+# Two speakers whose voice profiles are at least this similar are merged automatically (one person split in two).
+DIARIZATION_DUPLICATE_THRESHOLD = float(env("DIARIZATION_DUPLICATE_THRESHOLD", "0.5"))
+# Speaker turns shorter than this are merged into a neighbour; a new speaker needs at least this much speech.
+DIARIZATION_MIN_TURN_SECONDS = float(env("DIARIZATION_MIN_TURN_SECONDS", "1.0"))
+# Pyannote 4 sends usage metrics to pyannote.ai unless disabled; keep everything local by default.
+os.environ["PYANNOTE_METRICS_ENABLED"] = "1" if env_bool("PYANNOTE_METRICS_ENABLED", False) else "0"
 
 CELERY_TASK_ROUTES = {
     "transcription.*": {"queue": "asr"},

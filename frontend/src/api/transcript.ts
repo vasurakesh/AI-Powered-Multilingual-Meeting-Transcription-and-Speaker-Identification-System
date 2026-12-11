@@ -19,6 +19,7 @@ export interface SegmentEvent {
   original_text: string
   english_text: string
   speaker_id: number | null
+  speaker_is_manual: boolean
   source: 'live' | 'final'
   is_final: boolean
   is_manually_edited: boolean
@@ -35,6 +36,7 @@ export function fromEvent(e: SegmentEvent): TranscriptSegment {
     original_text: e.original_text,
     english_text: e.english_text,
     speaker_id: e.speaker_id,
+    speaker_is_manual: e.speaker_is_manual,
     source: e.source,
     is_final: e.is_final,
     is_manually_edited: e.is_manually_edited,

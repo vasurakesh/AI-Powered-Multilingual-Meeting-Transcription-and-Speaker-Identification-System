@@ -32,6 +32,7 @@ import {
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import type { AudioStatus, TranscriptionMode } from '../api/types'
+import { SpeakersPanel } from '../components/SpeakersPanel'
 import { TranscriptView } from '../components/TranscriptView'
 import { languageLabel } from '../lib/languages'
 import { ProcessingChip, RecordingChip } from '../components/StatusChip'
@@ -286,13 +287,28 @@ export default function MeetingLivePage() {
         {/* ---------------- Main panel: transcript ---------------- */}
         <Grid size={{ xs: 12, md: 8, lg: 6 }}>
           <Paper sx={{ p: 3, minHeight: 420, display: 'flex', flexDirection: 'column' }}>
-            <TranscriptView segments={r.segments} mode={mode ?? m.transcription_mode} onModeChange={setMode} />
+            <TranscriptView
+              segments={r.segments}
+              speakers={r.speakers}
+              mode={mode ?? m.transcription_mode}
+              onModeChange={setMode}
+              onReassign={m.can_edit ? r.reassignSegments : undefined}
+            />
           </Paper>
         </Grid>
 
-        {/* ---------------- Right panel: audio and upload status ---------------- */}
+        {/* ---------------- Right panel: speakers, language, audio and upload status ---------------- */}
         <Grid size={{ xs: 12, lg: 3 }}>
           <Stack spacing={2}>
+            <Paper sx={{ p: 2 }}>
+              <SpeakersPanel
+                speakers={r.speakers}
+                canEdit={m.can_edit}
+                onRename={r.renameSpeaker}
+                onMerge={r.mergeSpeakers}
+              />
+            </Paper>
+
             <Paper sx={{ p: 2 }}>
               <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mb: 1 }}>
                 {uploadIcon}
@@ -369,9 +385,6 @@ export default function MeetingLivePage() {
                   Detected automatically once people start speaking.
                 </Typography>
               )}
-              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
-                Speaker detection is added in the next phase.
-              </Typography>
             </Paper>
           </Stack>
         </Grid>
