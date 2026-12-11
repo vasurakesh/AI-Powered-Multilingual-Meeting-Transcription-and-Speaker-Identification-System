@@ -66,6 +66,7 @@ INSTALLED_APPS = [
     "apps.recordings",
     "apps.transcription",
     "apps.speakers",
+    "apps.exports",
 ]
 
 MIDDLEWARE = [
@@ -231,6 +232,8 @@ if DEBUG:
 MEDIA_ROOT = Path(env("MEDIA_ROOT", str(BASE_DIR / "media")))
 RECORDINGS_ROOT = Path(env("RECORDINGS_ROOT", str(MEDIA_ROOT / "recordings")))
 EXPORTS_ROOT = Path(env("EXPORTS_ROOT", str(MEDIA_ROOT / "exports")))
+# Download links for recordings and transcripts are signed and expire after this many seconds.
+EXPORT_LINK_SECONDS = env_int("EXPORT_LINK_SECONDS", 300)
 MODELS_ROOT = Path(env("MODELS_ROOT", str(BASE_DIR / "models")))
 
 # ---------------------------------------------------------------------------
