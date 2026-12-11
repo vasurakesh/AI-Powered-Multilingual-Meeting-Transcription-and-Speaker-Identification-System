@@ -15,7 +15,7 @@ from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Count, Max, Sum
+from django.db.models import Count, Max, Q, Sum
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
@@ -49,6 +49,31 @@ def broadcast(meeting, event: str, payload: dict) -> None:
         logger.warning("Could not broadcast %s for meeting %s", event, meeting.meeting_id, exc_info=True)
 
 
+def transcription_progress(meeting: Meeting) -> dict:
+    """
+    How much of the received audio has been transcribed, in seconds across all takes.
+    `behind_seconds` is how far the live transcript trails the audio the server has.
+    """
+    takes = meeting.takes.annotate(
+        joined_end=Max(
+            "chunks__end_timestamp",
+            filter=Q(chunks__processing_status__in=[ChunkStatus.ASSEMBLED, ChunkStatus.PROCESSED]),
+        )
+    )
+    received = transcribed = 0.0
+    for take in takes:
+        available = take.duration
+        if available is None:
+            available = max(0.0, (take.joined_end or 0.0) - take.start_offset)
+        received += available
+        transcribed += min(take.asr_until, available)
+    return {
+        "received_seconds": round(received, 2),
+        "transcribed_seconds": round(transcribed, 2),
+        "behind_seconds": round(max(0.0, received - transcribed), 2),
+    }
+
+
 def recording_summary(meeting: Meeting) -> dict:
     takes = list(meeting.takes.annotate(chunks_received=Count("chunks")).order_by("index"))
     agg = meeting.audio_chunks.aggregate(bytes=Sum("size_bytes"), recorded=Max("end_timestamp"))
@@ -64,6 +89,7 @@ def recording_summary(meeting: Meeting) -> dict:
         "chunks_received": sum(t.chunks_received for t in takes),
         "bytes_received": agg["bytes"] or 0,
         "audio_notes": meeting.audio_notes,
+        "transcription": transcription_progress(meeting),
         "takes": [
             {
                 "index": t.index,

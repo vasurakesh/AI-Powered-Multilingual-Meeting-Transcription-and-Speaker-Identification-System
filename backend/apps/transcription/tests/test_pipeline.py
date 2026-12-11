@@ -281,3 +281,22 @@ def test_diarization_failure_keeps_transcribing(take, settings, monkeypatch):
     pipeline.transcribe_take(take)
     segs = list(TranscriptSegment.objects.filter(meeting=take.meeting))
     assert len(segs) == 4 and all(s.speaker is None for s in segs)
+
+
+def test_progress_reports_how_far_behind_the_transcript_is(take):
+    from apps.recordings.services import recording_summary, transcription_progress
+
+    arrive(take, 20)
+    assert transcription_progress(take.meeting) == {
+        "received_seconds": 20.0,
+        "transcribed_seconds": 0.0,
+        "behind_seconds": 20.0,
+    }
+    pipeline.transcribe_take(take)
+    progress = recording_summary(take.meeting)["transcription"]
+    assert progress["received_seconds"] == 20.0
+    assert 0 < progress["transcribed_seconds"] <= 20.0
+    assert progress["behind_seconds"] == pytest.approx(20.0 - progress["transcribed_seconds"])
+    finish(take)
+    pipeline.transcribe_take(take)
+    assert transcription_progress(take.meeting)["behind_seconds"] == pytest.approx(0, abs=0.1)

@@ -4,8 +4,8 @@ import { meetingsApi } from '../api/meetings'
 import { recordingApi } from '../api/recording'
 import { speakersApi, type SpeakersEvent } from '../api/speakers'
 import { fromEvent, mergeSegments, transcriptApi, type SegmentEvent } from '../api/transcript'
-import type { Meeting, RecordingSummary, Speaker, TranscriptSegment } from '../api/types'
-import { applyMerge } from '../lib/speakers'
+import type { Meeting, RecordingSummary, Speaker, TranscriptionProgress, TranscriptSegment } from '../api/types'
+import { applyMerge, reuseUnchanged } from '../lib/speakers'
 import { chunkStore, requestPersistentStorage } from './chunkStore'
 import { DEFAULT_PROCESSING, listMicrophones, MeetingRecorder, type ProcessingOptions } from './recorder'
 import { backoffDelay, ChunkUploader, type UploaderStatus } from './uploader'
@@ -79,9 +79,22 @@ export function useMeetingRecording(meetingId: string) {
     addSegments(rows)
   }, [meetingId, addSegments])
 
+  /** After the live link was down: reload the whole transcript, as speakers may have been corrected meanwhile. */
+  const resync = useCallback(async () => {
+    const [rows, list] = await Promise.all([
+      transcriptApi.list(meetingId).catch(() => null),
+      speakersApi.list(meetingId).catch(() => null),
+    ])
+    if (rows) {
+      segmentsRef.current = mergeSegments([], rows)
+      setSegments(segmentsRef.current)
+    }
+    if (list) setSpeakers((old) => reuseUnchanged(old, list))
+  }, [meetingId])
+
   const loadSpeakers = useCallback(async () => {
     const list = await speakersApi.list(meetingId).catch(() => null)
-    if (list) setSpeakers(list)
+    if (list) setSpeakers((old) => reuseUnchanged(old, list))
   }, [meetingId])
 
   const remapMerged = useCallback((source: number, target: number) => {
@@ -362,9 +375,25 @@ export function useMeetingRecording(meetingId: string) {
       addSegments([fromEvent(data as SegmentEvent)])
       return
     }
+    if (event.event === 'transcript.progress') {
+      const progress = data as TranscriptionProgress & { event: string }
+      setSummary((s) =>
+        s
+          ? {
+              ...s,
+              transcription: {
+                received_seconds: progress.received_seconds,
+                transcribed_seconds: progress.transcribed_seconds,
+                behind_seconds: progress.behind_seconds,
+              },
+            }
+          : s,
+      )
+      return
+    }
     if (event.event === 'speakers.updated') {
       const e = data as SpeakersEvent
-      setSpeakers(e.speakers)
+      setSpeakers((old) => reuseUnchanged(old, e.speakers))
       if (e.merged) remapMerged(e.merged.source, e.merged.target)
       return
     }
@@ -398,6 +427,7 @@ export function useMeetingRecording(meetingId: string) {
     renameSpeaker,
     mergeSpeakers,
     reassignSegments,
+    resync,
     meeting,
     summary,
     loadError,
