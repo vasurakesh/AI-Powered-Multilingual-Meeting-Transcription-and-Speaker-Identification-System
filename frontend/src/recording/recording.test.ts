@@ -138,6 +138,7 @@ describe('mergeSegments', async () => {
     original_text: `s${id}`,
     english_text: `s${id}`,
     speaker_id: null,
+    speaker_is_manual: false,
     source: 'live' as const,
     is_final: false,
     is_manually_edited: false,

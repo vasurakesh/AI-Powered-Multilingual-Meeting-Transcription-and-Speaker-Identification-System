@@ -146,6 +146,77 @@ The model is downloaded from Hugging Face into the `models` volume the first tim
 `asr-worker` starts (`python manage.py download_models` does it by hand). For a server with
 no internet access, run it once where there is access, copy the volume, and set `HF_HUB_OFFLINE=1`.
 
+## What Phase 4 delivers: speaker identification
+
+- **Real diarization, by voice.** Every utterance is turned into Pyannote speaker embeddings
+  (`pyannote/wespeaker-voxceleb-resnet34-LM`, run locally in the `asr-worker`). Speaker labels
+  come from the voice, never from turn order.
+- **Speaker changes without a pause.** Each utterance is scanned with 1.5 s windows. When the
+  voice changes, the utterance is split at the quietest point nearby. Each speaker turn then
+  gets its own language detection, transcription and translation.
+- **Consistent IDs for the whole meeting.** Each speaker has a voice profile: a running
+  average of their embeddings, stored in the database. A new voice is compared with every
+  profile. It becomes **Person N+1** only if it matches none of them and is at least 1 s
+  long. Person 1 speaking again after Person 2 is still Person 1.
+  - Profiles that turn out to be the same voice are merged automatically. Speakers you have
+    named are never merged automatically.
+  - Each meeting has a cap on speakers (`max_speakers`, default 10).
+- **Speaker management.**
+  - The meeting page lists every detected speaker with speaking time, share of the meeting
+    and number of turns.
+  - You can rename a speaker (Person 1 → Chairman).
+  - You can merge two speakers who are really one person.
+  - You can reassign one turn to another speaker or to a new speaker, which undoes a wrong
+    merge. Manual reassignments are marked, and later refinement keeps them.
+  - Every change is audit-logged and pushed live to everyone viewing the meeting.
+- **Speaker-wise chronological transcript.** Each turn sits under its speaker's heading in
+  that speaker's colour. Turns stay in time order, and are never grouped by speaker.
+- **Isolation.** If diarization fails, transcription continues without speaker labels.
+- **Local only.** Pyannote 4's usage metrics (sent to pyannote.ai by default) are switched
+  off (`PYANNOTE_METRICS_ENABLED=0`).
+
+No Hugging Face token is needed: the embedding model is not gated. Overlapping speech, where
+two people talk at once, goes to the dominant voice. Detecting overlap needs Pyannote's
+segmentation model, which is gated, so it comes with full-meeting refinement in Phase 6.
+
+### Measured accuracy
+
+Measured on a 4-vCPU VM, through the same live windowing the worker uses. DER is the
+diarization error rate (lower is better), scored with `pyannote.metrics` using a 0.25 s collar
+and overlapping speech excluded.
+
+| Test audio | Speakers | Speakers found | DER | Of which wrong speaker |
+|---|---|---|---|---|
+| LibriSpeech conversation, 4.7 min, 30 turns | 2 | 2 | 2.7% | 0.0% |
+| LibriSpeech conversation, 6.1 min, 45 turns | 5 | 5 | 3.1% | 0.1% |
+| LibriSpeech conversation, 9 min, 70 turns | 10 | 10 | 4.2% | 0.0% |
+| AMI meeting EN2002b, first 10 min, one distant microphone (array 1, channel 1) | 4 | 10 | 26.8% | 8.6% |
+| Browser run: Hindi and English, 64 s (see below) | 4 | 4 | n/a | 8 of 8 turns correct |
+
+Notes on these results:
+
+- In the LibriSpeech conversations, 30% of speaker changes had a gap shorter than 0.5 s.
+  The remaining error is mostly speech that voice activity detection missed.
+- AMI is a real meeting recorded from one microphone in the middle of the table. It is far
+  harder:
+  - Half of the extra speakers had less than 7 s of speech in total. They are short
+    backchannels such as "yeah" and "mm-hmm" that did not match their speaker's profile.
+  - The rest come from a real participant being split across two IDs, so merging
+    duplicates matters here.
+  - Expect noisy conference rooms to need the merge button now and then, until Phase 6
+    re-clusters the whole meeting after it ends.
+- Speaker embeddings took about 4% of real time on CPU (19 s for 9 min of audio).
+- In the browser run, the browser played four voices through a fake microphone: two
+  English (LibriSpeech) and two Hindi (FLEURS). One Hindi speaker returned later, and
+  one English reply followed with only 0.3 s of silence. All 8 turns got the right person.
+
+Tuning (`.env`):
+
+- `DIARIZATION_MATCH_THRESHOLD` (0.45): lower it if one person keeps getting new IDs. Raise
+  it if different people are merged.
+- `DIARIZATION_DUPLICATE_THRESHOLD` (0.5): profiles at least this similar are treated as one
+  person.
+
 ## Quick start (Docker)
 
 Requirements: Docker Engine 24+ with Docker Compose v2. 4 CPU cores and 8 GB RAM are
@@ -243,7 +314,11 @@ npm run build
 | POST | `/api/meetings/{id}/recording/stop/` | owner/admin | Stop; body `{"final_sequences": {"1": 41}}` |
 | GET / POST | `/api/meetings/{id}/chunks/` | viewer / owner | List chunks / upload one (multipart: `take`, `sequence`, `start_offset`, `end_offset`, `mime_type`, `file`) |
 | GET | `/api/meetings/{id}/transcript/?after=<seconds>` | viewer | Transcript segments in time order |
-| WS | `/ws/meetings/{id}/?token=<access>` | viewer | Live recording and `transcript.segment` events |
+| GET | `/api/meetings/{id}/speakers/` | viewer | Detected speakers with speaking time, segments and turns |
+| PATCH | `/api/meetings/{id}/speakers/{speaker_id}/` | owner/admin | Rename: `{"speaker_name": "Chairman"}` |
+| POST | `/api/meetings/{id}/speakers/merge/` | owner/admin | Same person twice: `{"source": 5, "target": 2}` |
+| PATCH | `/api/meetings/{id}/transcript/{segment_id}/speaker/` | owner/admin | Correct a segment: `{"speaker": 3}` or `{"new_speaker": true}` |
+| WS | `/ws/meetings/{id}/?token=<access>` | viewer | Live `recording.status`, `transcript.segment` and `speakers.updated` events |
 | GET | `/api/audit-logs/` | admin | Audit trail |
 | GET | `/api/health/live/`, `/api/health/ready/` | anyone | Liveness / readiness (DB + Redis) |
 | WS | `/ws/ping/?token=<access>` | user | Authenticated WebSocket check |
@@ -273,8 +348,8 @@ Disk: plan roughly 1 GB per 10 hours of 16 kHz mono WAV, plus 5–10 GB for AI m
 
 1. **Project setup**: Docker, React, Django, PostgreSQL, Redis, authentication ✓
 2. **Audio recording**: browser microphone capture, continuous chunked upload, storage ✓
-3. **Speech recognition**: Faster-Whisper, English/Hindi, translation, timestamps ← *this phase*
-4. Speaker diarization: Pyannote, consistent speaker IDs
+3. **Speech recognition**: Faster-Whisper, English/Hindi, translation, timestamps ✓
+4. **Speaker diarization**: Pyannote embeddings, consistent speaker IDs, speaker management ← *this phase*
 5. Live dashboard: WebSocket live transcript, speaker headings
 6. Post-processing: full re-processing and refinement
 7. Download and export: WAV/MP3, TXT/DOCX/PDF/SRT/JSON
@@ -283,7 +358,7 @@ Disk: plan roughly 1 GB per 10 hours of 16 kHz mono WAV, plus 5–10 GB for AI m
 ## Repository layout
 
 ```
-backend/            Django project (config/, apps/accounts, apps/meetings, apps/recordings, apps/transcription, apps/core)
+backend/            Django project (config/, apps/accounts, apps/meetings, apps/recordings, apps/transcription, apps/speakers, apps/core)
 frontend/           React + TypeScript (Vite) app, nginx config
 docker-compose.yml  Full stack (CPU)
 docker-compose.gpu.yml  Optional NVIDIA GPU override

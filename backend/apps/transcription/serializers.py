@@ -16,6 +16,7 @@ class TranscriptSegmentSerializer(serializers.ModelSerializer):
             "original_text",
             "english_text",
             "speaker_id",
+            "speaker_is_manual",
             "source",
             "is_final",
             "is_manually_edited",
