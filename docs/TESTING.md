@@ -191,7 +191,61 @@ the middle of the table.
 
 ## Long meetings and load
 
-RESULTS_LOAD
+All on the same 4-vCPU machine, with `small` live and `medium` for the final transcript.
+
+**92-minute meeting, 10 speakers, recorded in real time** (LibriSpeech, 591 turns,
+replayed at 1x so the browser uploads a 5 s chunk every 5 s for 92 minutes):
+
+| | Measured |
+|---|---|
+| Chunk upload time | median 0.028 s, slowest 0.089 s (1,101 chunks) |
+| Live transcript delay | usually 5–20 s behind the speaker, at most 33 s; it did not grow over the meeting |
+| Live transcript complete | 45 s after Stop |
+| Final transcript ready | 71 min after Stop (0.78 × the meeting length) |
+| Live WER / final WER | 4.6% / 4.4% |
+| Speakers found | 10 of 10, live and final |
+| DER live / final | 15.3% / **6.1%** (with 0.25 s collar: 10.6% / 1.3%) |
+| Speaker attribution live / final | 90.2% / 100% |
+| Meeting page with ~600 lines | opened in 2.6 s; browser memory 127 MB |
+
+Memory (resident, peak) during the live part: `asr-worker` 2.1 GB, `default` worker
+0.3 GB, backend 0.13 GB, Redis 8 MB. During the final pass the `asr-worker` peaked at
+4.0 GB, because it loads `medium` next to `small`. PostgreSQL stayed under 0.9 GB summed over
+its processes (shared memory counted more than once). The 1-minute load average stayed
+under 3 while recording and reached 4 during the final pass.
+
+Disk: the processed recording (`meeting.wav`, 48 kHz mono) is 528 MB for the 92 minutes,
+that is **345 MB per hour**. The browser's original WebM is about 21 MB per hour. The
+5-second chunks are deleted after finalising.
+
+**Three meetings at the same time** (three copies of the 2-speaker meeting, each in real time):
+
+| | Meeting 1 | Meeting 2 | Meeting 3 |
+|---|---|---|---|
+| Upload time, slowest chunk | 0.057 s | 0.054 s | 0.060 s |
+| Live transcript, most behind | 62 s | 67 s | 51 s |
+| Live transcript complete after Stop | 40 s | 25 s | 30 s |
+| Final transcript after Stop | 8.7 min | 3.3 min | 6.0 min |
+| Final WER / DER | 2.3% / 5.4% | 2.3% / 5.4% | 2.3% / 5.4% |
+
+The single `asr-worker` takes the three meetings in turn. Accuracy is the same as for one
+meeting, but the live transcript falls up to about a minute behind instead of 5–20 s, and the
+final transcripts are produced one after another. **On a 4-vCPU CPU server, plan for one
+live meeting at a time, or at most three if a minute of delay is acceptable.** For more,
+use a GPU (see the README) or more CPU cores with more `asr-worker` containers.
+
+**Four-hour recording, upload only** (the `asr-worker` stopped, chunks uploaded 32 times
+faster than real time, to test the recording path on its own):
+
+| | Measured |
+|---|---|
+| Chunks | 2,881, all accepted in order; upload time median 0.027 s, slowest 0.134 s |
+| Finalising (joining and converting to `meeting.wav`) | 107 s after Stop |
+| Files | `meeting.wav` 1.38 GB (14,400.0 s exactly), original WebM 86 MB; chunk files removed |
+| Memory, peak | `default` worker 0.33 GB, backend 0.15 GB |
+
+The recording path does not depend on transcription keeping up. If the speech workers are
+slow or stopped, audio is still saved in full, and the transcript catches up later.
 
 ## Measuring on your own hardware
 
