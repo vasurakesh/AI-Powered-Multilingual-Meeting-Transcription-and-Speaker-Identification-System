@@ -32,7 +32,10 @@ import {
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import type { AudioStatus, TranscriptionMode } from '../api/types'
+import { ProcessingPanel } from '../components/ProcessingPanel'
+import { SpeakerList } from '../components/SpeakerList'
 import { SpeakersPanel } from '../components/SpeakersPanel'
+import { currentSpeakerId } from '../lib/speakers'
 import { TranscriptView } from '../components/TranscriptView'
 import { languageLabel } from '../lib/languages'
 import { ProcessingChip, RecordingChip } from '../components/StatusChip'
@@ -58,12 +61,16 @@ function formatBytes(bytes: number) {
 export default function MeetingLivePage() {
   const { meetingId = '' } = useParams()
   const r = useMeetingRecording(meetingId)
-  const socket = useMeetingSocket(meetingId, r.onServerEvent)
+  const socket = useMeetingSocket(meetingId, r.onServerEvent, r.resync)
   const [consentOpen, setConsentOpen] = useState(false)
   const [consentChecked, setConsentChecked] = useState(false)
   const [confirmStop, setConfirmStop] = useState(false)
   const [mode, setMode] = useState<TranscriptionMode | null>(null)
   const lastSegment = r.segments.at(-1)
+  const meetingIsLive = r.meeting?.recording_status === 'recording' || r.meeting?.recording_status === 'paused'
+  const speakingId = meetingIsLive
+    ? currentSpeakerId(r.segments, r.summary?.transcription?.received_seconds ?? 0)
+    : null
   const languageCounts = r.segments.reduce<Record<string, number>>((acc, s) => {
     acc[s.original_language] = (acc[s.original_language] ?? 0) + 1
     return acc
@@ -110,9 +117,19 @@ export default function MeetingLivePage() {
         <Button component={Link} to="/meetings" startIcon={<ArrowBackIcon />} size="small">
           Meetings
         </Button>
-        <Typography variant="h5" sx={{ flexGrow: 1 }}>
-          {m.meeting_title}
-        </Typography>
+        <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+          <Typography variant="h5" noWrap>
+            {m.meeting_title}
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            {r.speakers.length} speaker{r.speakers.length === 1 ? '' : 's'}
+            {Object.keys(languageCounts).length > 0 &&
+              ` · ${Object.keys(languageCounts)
+                .map((code) => languageLabel(code))
+                .join(', ')}`}
+            {m.start_time && ` · started ${formatDateTime(m.start_time)}`}
+          </Typography>
+        </Box>
         <Chip
           size="small"
           variant="outlined"
@@ -217,6 +234,14 @@ export default function MeetingLivePage() {
               </Stack>
             </Paper>
 
+            <Paper sx={{ p: 2 }}>
+              <ProcessingPanel meeting={m} summary={r.summary} />
+            </Paper>
+
+            <Paper sx={{ p: 2 }}>
+              <SpeakerList speakers={r.speakers} speakingId={speakingId} />
+            </Paper>
+
             {canEdit && serverStatus !== 'stopped' && (
               <Paper sx={{ p: 2 }}>
                 <Stack spacing={1.5}>
@@ -290,6 +315,7 @@ export default function MeetingLivePage() {
             <TranscriptView
               segments={r.segments}
               speakers={r.speakers}
+              title={serverStatus === 'stopped' ? 'Transcript' : 'Live transcript'}
               mode={mode ?? m.transcription_mode}
               onModeChange={setMode}
               onReassign={m.can_edit ? r.reassignSegments : undefined}

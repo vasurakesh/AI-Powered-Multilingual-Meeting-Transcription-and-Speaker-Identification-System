@@ -217,6 +217,44 @@ Tuning (`.env`):
 - `DIARIZATION_DUPLICATE_THRESHOLD` (0.5): profiles at least this similar are treated as one
   person.
 
+## What Phase 5 delivers: live dashboard
+
+The meeting page is the live dashboard, for the person recording and for anyone the meeting
+is shared with. Viewers get the same live view without the recording controls.
+
+- **Live, chronological, speaker-wise transcript.** Recognised speech arrives over the
+  WebSocket and is appended without reloading. Every turn sits under its speaker's heading,
+  in that speaker's colour, with a timestamp beside each line. Turns stay in time order, so a
+  speaker who talks again gets a new turn further down.
+- **Scroll freely.**
+  - The newest line stays in view while you are at the bottom.
+  - When you scroll back, a "N new lines" button appears. It takes you to the latest line.
+- **Left panel.**
+  - Recording duration, recording and processing status, and controls.
+  - Audio processing: how far the transcript trails the audio ("Transcribed 01:03 of 01:05
+    received"). It is pushed live as `transcript.progress`. After Stop it shows the
+    percentage of remaining audio being transcribed.
+  - Speaker list, with the person speaking now highlighted.
+  - Meeting details.
+- **Right panel.** Speaker statistics (time, share and turns, with rename and merge), the
+  language being spoken now, upload status and the recording file.
+- **Header.** Number of speakers, languages heard and start time.
+- **Home dashboard.** A "Live now" list of meetings that are recording, with a link to each
+  live transcript.
+- **Survives dropped connections.** When the live link comes back after a drop, the page
+  reloads the transcript and speaker list. Changes made while it was offline appear, such as
+  a speaker renamed or merged by someone else.
+- **Long meetings.** Each speaker turn re-renders only when it changes, so new lines do not
+  redraw the whole transcript.
+
+Measured on a 4-vCPU VM with Chrome:
+
+| Check | Result |
+|---|---|
+| Owner and a read-only viewer, 64 s meeting with 4 speakers | Both showed the same 8 turns with the same speaker headings |
+| Web server killed mid-meeting, speaker renamed while it was down, server restarted | Recording continued. Viewer reconnected after about 10 s and showed the new name |
+| 3,000-line, 4-hour meeting with 10 speakers (production build) | Page opens in 2.2 s. 20 new lines pushed live caused no long main-thread tasks |
+
 ## Quick start (Docker)
 
 Requirements: Docker Engine 24+ with Docker Compose v2. 4 CPU cores and 8 GB RAM are
@@ -318,7 +356,7 @@ npm run build
 | PATCH | `/api/meetings/{id}/speakers/{speaker_id}/` | owner/admin | Rename: `{"speaker_name": "Chairman"}` |
 | POST | `/api/meetings/{id}/speakers/merge/` | owner/admin | Same person twice: `{"source": 5, "target": 2}` |
 | PATCH | `/api/meetings/{id}/transcript/{segment_id}/speaker/` | owner/admin | Correct a segment: `{"speaker": 3}` or `{"new_speaker": true}` |
-| WS | `/ws/meetings/{id}/?token=<access>` | viewer | Live `recording.status`, `transcript.segment` and `speakers.updated` events |
+| WS | `/ws/meetings/{id}/?token=<access>` | viewer | Live `recording.status`, `transcript.segment`, `transcript.progress` and `speakers.updated` events |
 | GET | `/api/audit-logs/` | admin | Audit trail |
 | GET | `/api/health/live/`, `/api/health/ready/` | anyone | Liveness / readiness (DB + Redis) |
 | WS | `/ws/ping/?token=<access>` | user | Authenticated WebSocket check |
@@ -349,8 +387,8 @@ Disk: plan roughly 1 GB per 10 hours of 16 kHz mono WAV, plus 5–10 GB for AI m
 1. **Project setup**: Docker, React, Django, PostgreSQL, Redis, authentication ✓
 2. **Audio recording**: browser microphone capture, continuous chunked upload, storage ✓
 3. **Speech recognition**: Faster-Whisper, English/Hindi, translation, timestamps ✓
-4. **Speaker diarization**: Pyannote embeddings, consistent speaker IDs, speaker management ← *this phase*
-5. Live dashboard: WebSocket live transcript, speaker headings
+4. **Speaker diarization**: Pyannote embeddings, consistent speaker IDs, speaker management ✓
+5. **Live dashboard**: live speaker-wise transcript, processing progress, viewers, reconnection ← *this phase*
 6. Post-processing: full re-processing and refinement
 7. Download and export: WAV/MP3, TXT/DOCX/PDF/SRT/JSON
 8. Testing and optimisation: long meetings, WER/DER measurement, production hardening

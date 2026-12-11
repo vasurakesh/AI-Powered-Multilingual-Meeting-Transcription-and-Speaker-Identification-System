@@ -21,7 +21,7 @@ from django.db.models import Max
 from apps.meetings.models import AudioStatus, Meeting
 from apps.recordings import storage
 from apps.recordings.models import ChunkStatus, RecordingTake
-from apps.recordings.services import broadcast
+from apps.recordings.services import broadcast, transcription_progress
 from apps.speakers import diarize, embedding
 from apps.speakers import services as speaker_services
 
@@ -121,6 +121,7 @@ def transcribe_take(take: RecordingTake) -> int:
         take.asr_until = start + max(cut.seconds, 0.01)
         take.asr_error = ""
         take.save(update_fields=["asr_until", "asr_error"])
+        broadcast(meeting, "transcript.progress", transcription_progress(meeting))
         for seg in segments:
             broadcast(meeting, "transcript.segment", serialize_segment(seg))
         if any(seg.speaker_id for seg in segments):

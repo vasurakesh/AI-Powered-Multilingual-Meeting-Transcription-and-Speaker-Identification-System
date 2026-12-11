@@ -3,6 +3,7 @@ import logging
 from django.conf import settings
 from django.db import transaction
 from django.db.models import Count, Max, Sum
+from django.utils import timezone
 
 from apps.meetings.models import Meeting
 from apps.recordings.services import broadcast
@@ -145,7 +146,7 @@ def merge_speakers(meeting: Meeting, source: Speaker, target: Speaker) -> Speake
     if not target.speaker_name and source.speaker_name:
         target.speaker_name = source.speaker_name
     target.save()
-    meeting.segments.filter(speaker=source).update(speaker=target)
+    meeting.segments.filter(speaker=source).update(speaker=target, updated_at=timezone.now())
     source.delete()
     refresh_stats(meeting)
     target.refresh_from_db()

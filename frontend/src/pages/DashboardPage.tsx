@@ -31,13 +31,20 @@ function StatCard({ label, value }: { label: string; value: number | undefined }
 export default function DashboardPage() {
   const { user } = useAuth()
   const [recent, setRecent] = useState<Meeting[] | null>(null)
+  const [liveNow, setLiveNow] = useState<Meeting[]>([])
   const [stats, setStats] = useState<Stats | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    Promise.all([meetingsApi.list(), meetingsApi.list({ status: 'recording' }), meetingsApi.list({ status: 'stopped' })])
-      .then(([all, recording, stopped]) => {
+    Promise.all([
+      meetingsApi.list(),
+      meetingsApi.list({ status: 'recording' }),
+      meetingsApi.list({ status: 'stopped' }),
+      meetingsApi.list({ status: 'paused' }),
+    ])
+      .then(([all, recording, stopped, paused]) => {
         setRecent(all.results.slice(0, 5))
+        setLiveNow([...recording.results, ...paused.results])
         setStats({ total: all.count, recording: recording.count, completed: stopped.count })
       })
       .catch((err) => setError(errorMessage(err)))
@@ -62,6 +69,27 @@ export default function DashboardPage() {
         <StatCard label="Recording now" value={stats?.recording} />
         <StatCard label="Recorded" value={stats?.completed} />
       </Stack>
+
+      {liveNow.length > 0 && (
+        <Paper sx={{ p: 2 }}>
+          <Typography variant="h6" gutterBottom>
+            Live now
+          </Typography>
+          <Stack spacing={1}>
+            {liveNow.map((m) => (
+              <Stack key={m.meeting_id} direction="row" sx={{ alignItems: 'center', gap: 2 }}>
+                <RecordingChip status={m.recording_status} />
+                <Typography sx={{ flexGrow: 1 }} noWrap>
+                  {m.meeting_title}
+                </Typography>
+                <Button size="small" variant="outlined" component={Link} to={`/meetings/${m.meeting_id}`}>
+                  Open live transcript
+                </Button>
+              </Stack>
+            ))}
+          </Stack>
+        </Paper>
+      )}
 
       <Paper>
         <Stack direction="row" sx={{ p: 2, alignItems: 'center', justifyContent: 'space-between' }}>

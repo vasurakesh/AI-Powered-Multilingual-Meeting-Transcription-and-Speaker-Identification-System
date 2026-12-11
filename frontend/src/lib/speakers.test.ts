@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import type { Speaker, TranscriptSegment } from '../api/types'
-import { applyMerge, groupTurns, SPEAKER_COLORS, speakerColor, speakerHeading } from './speakers'
+import {
+  applyMerge,
+  currentSpeakerId,
+  groupTurns,
+  reuseUnchanged,
+  SPEAKER_COLORS,
+  speakerColor,
+  speakerHeading,
+} from './speakers'
 
 const seg = (id: number, speaker: number | null, start: number): TranscriptSegment => ({
   id,
@@ -51,5 +59,23 @@ describe('speaker turns', () => {
     expect(speakerHeading(undefined)).toBe('Speaker not identified')
     expect(new Set(SPEAKER_COLORS).size).toBe(10)
     expect(speakerColor(speaker(11))).toBe(speakerColor(speaker(1)))
+  })
+})
+
+describe('live dashboard helpers', () => {
+  it('keeps unchanged speaker objects so their turns do not re-render', () => {
+    const before = [speaker(1), speaker(2)]
+    const after = reuseUnchanged(before, [speaker(1), { ...speaker(2), turn_count: 3 }, speaker(3)])
+    expect(after[0]).toBe(before[0])
+    expect(after[1]).not.toBe(before[1])
+    expect(after[1].turn_count).toBe(3)
+    expect(after).toHaveLength(3)
+  })
+
+  it('shows who is speaking only while their line is recent', () => {
+    const segments = [seg(1, 10, 0), seg(2, 20, 30)]
+    expect(currentSpeakerId(segments, 40)).toBe(20)
+    expect(currentSpeakerId(segments, 90)).toBeNull()
+    expect(currentSpeakerId([], 10)).toBeNull()
   })
 })

@@ -90,7 +90,15 @@ export interface RecordingSummary {
   chunks_received: number
   bytes_received: number
   audio_notes: string
+  transcription: TranscriptionProgress
   takes: TakeSummary[]
+}
+
+/** Seconds of received audio already transcribed; also pushed live as `transcript.progress`. */
+export interface TranscriptionProgress {
+  received_seconds: number
+  transcribed_seconds: number
+  behind_seconds: number
 }
 
 export interface TranscriptSegment {
