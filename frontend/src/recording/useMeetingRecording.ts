@@ -7,7 +7,13 @@ import { fromEvent, mergeSegments, transcriptApi, type SegmentEvent } from '../a
 import type { Meeting, RecordingSummary, Speaker, TranscriptionProgress, TranscriptSegment } from '../api/types'
 import { applyMerge, reuseUnchanged } from '../lib/speakers'
 import { chunkStore, requestPersistentStorage } from './chunkStore'
-import { DEFAULT_PROCESSING, listMicrophones, MeetingRecorder, type ProcessingOptions } from './recorder'
+import {
+  checkMicrophone,
+  DEFAULT_PROCESSING,
+  listMicrophones,
+  MeetingRecorder,
+  type ProcessingOptions,
+} from './recorder'
 import { backoffDelay, ChunkUploader, type UploaderStatus } from './uploader'
 
 export type LocalState = 'idle' | 'starting' | 'recording' | 'paused' | 'stopping'
@@ -284,6 +290,8 @@ export function useMeetingRecording(meetingId: string) {
       setLocal('starting')
       try {
         await requestPersistentStorage()
+        // Make sure the microphone works before telling the server the meeting is recording.
+        await checkMicrophone(deviceId || undefined)
         if (meeting?.recording_status === 'not_started') {
           const res = await recordingApi.start(meetingId, consent)
           setMeeting(res.meeting)
@@ -305,11 +313,13 @@ export function useMeetingRecording(meetingId: string) {
         setLocal('idle')
         const name = (err as { name?: string }).name
         setError(
-          name === 'NotAllowedError'
-            ? 'Microphone access was blocked. Allow microphone access for this site in the browser and try again.'
-            : name === 'NotFoundError' || name === 'OverconstrainedError'
-              ? 'The selected microphone was not found. Choose another microphone.'
-              : errorMessage(err, 'Could not start recording.'),
+          name === 'RecordingUnsupported'
+            ? (err as Error).message
+            : name === 'NotAllowedError'
+              ? 'Microphone access was blocked. Allow microphone access for this site in the browser and try again.'
+              : name === 'NotFoundError' || name === 'OverconstrainedError'
+                ? 'The selected microphone was not found. Choose another microphone.'
+                : errorMessage(err, 'Could not start recording.'),
         )
         void refresh().catch(() => undefined)
       }

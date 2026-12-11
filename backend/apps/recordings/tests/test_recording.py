@@ -256,3 +256,13 @@ def test_meeting_status_fields_still_read_only(client, meeting_id):
     meeting = Meeting.objects.get(meeting_id=meeting_id)
     assert meeting.audio_status == AudioStatus.NONE
     assert meeting.recording_status == RecordingStatus.NOT_STARTED
+
+
+def test_meeting_started_without_any_audio_can_be_stopped(client, meeting_id):
+    # E.g. the browser could not open the microphone after the meeting was marked as recording.
+    start(client, meeting_id)
+    res = client.post(f"/api/meetings/{meeting_id}/recording/stop/", {"final_sequences": {}}, format="json")
+    assert res.status_code == 200
+    meeting = Meeting.objects.get(meeting_id=meeting_id)
+    assert meeting.recording_status == RecordingStatus.STOPPED
+    assert meeting.audio_status == AudioStatus.NONE

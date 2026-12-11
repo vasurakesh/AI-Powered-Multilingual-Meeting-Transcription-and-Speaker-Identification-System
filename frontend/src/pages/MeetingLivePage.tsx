@@ -42,6 +42,7 @@ import { ProcessingChip, RecordingChip } from '../components/StatusChip'
 import { formatDateTime } from '../lib/format'
 import { useMeetingSocket } from '../lib/useMeetingSocket'
 import { formatDuration } from '../recording/clock'
+import { recordingBlocker } from '../recording/recorder'
 import { useMeetingRecording } from '../recording/useMeetingRecording'
 
 const AUDIO_LABEL: Record<AudioStatus, string> = {
@@ -96,6 +97,8 @@ export default function MeetingLivePage() {
   const live = local === 'recording' || local === 'paused'
   // Server says the meeting is running but this browser is not recording (reload, crash, other PC).
   const interrupted = !live && !busy && (serverStatus === 'recording' || serverStatus === 'paused')
+  const blocker = canEdit && serverStatus !== 'stopped' ? recordingBlocker() : null
+  const noAudioYet = (r.summary?.chunks_received ?? 0) === 0
 
   const handleStart = () => {
     if (serverStatus === 'not_started' && !m.recording_consent) setConsentOpen(true)
@@ -148,17 +151,29 @@ export default function MeetingLivePage() {
           {r.warning}
         </Alert>
       )}
+      {blocker && (
+        <Alert severity="error">
+          {blocker} You can still follow meetings recorded elsewhere.
+        </Alert>
+      )}
       {interrupted && canEdit && (
         <Alert
           severity="warning"
           action={
-            <Button color="inherit" size="small" onClick={() => void r.start(false)}>
-              Continue recording
-            </Button>
+            blocker ? undefined : (
+              <Button color="inherit" size="small" onClick={() => void r.start(false)}>
+                Continue recording
+              </Button>
+            )
           }
         >
-          This meeting is still marked as {serverStatus}, but this browser is not recording. Continue recording here, or
-          stop the meeting.
+          {noAudioYet
+            ? `Recording was started, but no audio has reached the server and this browser is not recording. ${
+                blocker ? 'Stop the meeting, or open it from a browser that can record.' : 'Continue recording here, or stop the meeting.'
+              }`
+            : `This meeting is still marked as ${serverStatus}, but this browser is not recording. ${
+                blocker ? 'Stop the meeting, or continue from a browser that can record.' : 'Continue recording here, or stop the meeting.'
+              }`}
         </Alert>
       )}
 
@@ -201,7 +216,7 @@ export default function MeetingLivePage() {
                 {canEdit ? (
                   <Stack direction="row" spacing={1} sx={{ justifyContent: 'center', flexWrap: 'wrap' }}>
                     {!live && serverStatus === 'not_started' && (
-                      <Button variant="contained" color="error" startIcon={<MicIcon />} disabled={busy} onClick={handleStart}>
+                      <Button variant="contained" color="error" startIcon={<MicIcon />} disabled={busy || !!blocker} onClick={handleStart}>
                         {local === 'starting' ? 'Starting…' : 'Start recording'}
                       </Button>
                     )}

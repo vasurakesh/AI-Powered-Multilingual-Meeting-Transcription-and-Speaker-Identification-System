@@ -16,6 +16,39 @@ export const DEFAULT_PROCESSING: ProcessingOptions = {
 
 const MIME_CANDIDATES = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/webm', 'audio/mp4']
 
+/**
+ * Why this browser cannot record, or null when it can. Browsers only expose the microphone
+ * on secure pages: HTTPS, or http://localhost on the same computer.
+ */
+export function recordingBlocker(
+  env: { isSecureContext: boolean; hasMediaDevices: boolean; hasMediaRecorder: boolean } = {
+    isSecureContext: window.isSecureContext,
+    hasMediaDevices: !!navigator.mediaDevices?.getUserMedia,
+    hasMediaRecorder: typeof MediaRecorder !== 'undefined',
+  },
+): string | null {
+  if (!env.isSecureContext) {
+    return (
+      'This browser only allows microphone access on a secure page. Open MeetScribe over HTTPS, ' +
+      'or as http://localhost on the computer running it.'
+    )
+  }
+  if (!env.hasMediaDevices || !env.hasMediaRecorder) {
+    return 'This browser cannot record audio. Use a current version of Chrome, Edge or Firefox.'
+  }
+  return null
+}
+
+/** Ask for the microphone and release it again, so a failure is found before the meeting is marked as recording. */
+export async function checkMicrophone(deviceId?: string): Promise<void> {
+  const blocker = recordingBlocker()
+  if (blocker) throw Object.assign(new Error(blocker), { name: 'RecordingUnsupported' })
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: { deviceId: deviceId ? { exact: deviceId } : undefined },
+  })
+  stream.getTracks().forEach((t) => t.stop())
+}
+
 export function pickMimeType(isSupported: (t: string) => boolean = (t) => MediaRecorder.isTypeSupported(t)) {
   return MIME_CANDIDATES.find((t) => isSupported(t)) ?? ''
 }
