@@ -1,0 +1,4 @@
+# Put your own certificate here as fullchain.pem and privkey.pem.
+# If they are missing, the nginx container creates a self-signed pair.
+*
+!.gitignore

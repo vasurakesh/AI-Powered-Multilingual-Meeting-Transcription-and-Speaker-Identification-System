@@ -161,6 +161,15 @@ SIMPLE_JWT = {
 # ---------------------------------------------------------------------------
 CORS_ALLOWED_ORIGINS = env_list("CORS_ALLOWED_ORIGINS", "http://localhost:5173,http://localhost:8080")
 CSRF_TRUSTED_ORIGINS = env_list("CSRF_TRUSTED_ORIGINS", "http://localhost:5173,http://localhost:8080")
+# The name or IP address users open (served over HTTPS by the nginx service) is always allowed.
+PUBLIC_HOSTNAME = env("PUBLIC_HOSTNAME", "")
+if PUBLIC_HOSTNAME:
+    _https_port = env("HTTPS_PORT", "443")
+    _origin = f"https://{PUBLIC_HOSTNAME}" + ("" if _https_port == "443" else f":{_https_port}")
+    if PUBLIC_HOSTNAME not in ALLOWED_HOSTS and "*" not in ALLOWED_HOSTS:
+        ALLOWED_HOSTS.append(PUBLIC_HOSTNAME)
+    if _origin not in CSRF_TRUSTED_ORIGINS:
+        CSRF_TRUSTED_ORIGINS.append(_origin)
 
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 USE_X_FORWARDED_HOST = env_bool("USE_X_FORWARDED_HOST", True)

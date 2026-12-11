@@ -12,7 +12,9 @@ and shows a live, chronological, speaker-wise transcript. All AI runs locally
 
 ```
 Browser (React + TypeScript + MUI)
-   │  REST /api/*        WebSocket /ws/*
+   │  HTTPS /api/*       WSS /ws/*
+   ▼
+nginx (nginx container) ── terminates HTTPS on 443, redirects port 80 to HTTPS
    ▼
 nginx (frontend container) ── serves the SPA, proxies /api, /ws, /admin
    ▼
@@ -26,6 +28,7 @@ PostgreSQL     Redis ── channel layer + Celery broker
 
 | Container  | Purpose                                                         |
 |------------|-----------------------------------------------------------------|
+| `nginx`    | HTTPS entry point (ports 80 and 443), self-signed or your own certificate |
 | `frontend` | nginx serving the built React app and reverse-proxying the API  |
 | `backend`  | Django REST API, WebSockets, admin; runs migrations on start    |
 | `worker`   | Celery worker for background jobs (assembling recordings)        |
@@ -262,12 +265,13 @@ enough for Phase 1; AI phases need more (see [Hardware](#hardware-requirements))
 
 ```bash
 cp .env.example .env
-# Edit .env: set DJANGO_SECRET_KEY, DJANGO_ADMIN_PASSWORD and POSTGRES_PASSWORD.
+# Edit .env: set DJANGO_SECRET_KEY, DJANGO_ADMIN_PASSWORD and POSTGRES_PASSWORD,
+# and PUBLIC_HOSTNAME to the IP address or DNS name people will open (e.g. 192.168.1.20).
 docker compose up -d --build
 docker compose ps          # wait until backend shows "healthy"
 ```
 
-Open <http://localhost:8080> and sign in with `DJANGO_ADMIN_USERNAME` /
+Open `https://<PUBLIC_HOSTNAME>` (for example <https://localhost>) and sign in with `DJANGO_ADMIN_USERNAME` /
 `DJANGO_ADMIN_PASSWORD`. The first administrator is created automatically on first
 start; later changes to those variables do not modify an existing administrator.
 
@@ -290,19 +294,33 @@ add `-f docker-compose.gpu.yml` to reserve the GPU for the worker and set
 
 ### HTTPS
 
-Put the stack behind your organisation's TLS-terminating proxy or load balancer
-(forwarding to the `frontend` port), then set in `.env`:
+The `nginx` service serves the application over HTTPS on port 443 and redirects plain
+HTTP on port 80 to HTTPS. Browsers only allow microphone access on HTTPS (or
+`localhost`), so always open the HTTPS address when recording from another machine.
+WebSockets automatically use `wss://`.
 
-```
-SECURE_COOKIES=true
-SECURE_SSL_REDIRECT=true
-SECURE_HSTS_SECONDS=31536000
-CSRF_TRUSTED_ORIGINS=https://meetings.example.org
-DJANGO_ALLOWED_HOSTS=meetings.example.org,backend
-```
+1. Set `PUBLIC_HOSTNAME` in `.env` to the IP address or DNS name that users type in the
+   browser. It is added to `DJANGO_ALLOWED_HOSTS` and `CSRF_TRUSTED_ORIGINS`
+   automatically, and it is the name on the generated certificate.
+2. Certificate:
+   - **Self-signed (default).** If `nginx/certs/` is empty, the container creates a
+     self-signed certificate for `PUBLIC_HOSTNAME` on first start. Each browser shows a
+     warning once: choose *Advanced* → *Proceed*. After you change `PUBLIC_HOSTNAME`,
+     delete `nginx/certs/fullchain.pem` and `nginx/certs/privkey.pem` and run
+     `docker compose restart nginx` to generate a new one.
+   - **Your own certificate.** Put `fullchain.pem` (certificate plus chain) and
+     `privkey.pem` in `nginx/certs/`, then run `docker compose restart nginx`.
+3. Ports default to 80 and 443. If they are taken, set `HTTP_PORT` / `HTTPS_PORT` in
+   `.env` (for example `HTTPS_PORT=8443`, then open `https://<host>:8443`).
 
-Browsers only allow microphone access on HTTPS (or `localhost`), so HTTPS is required
-for recording from other machines. WebSockets automatically use `wss://` on HTTPS pages.
+Upgrading from an earlier version: the app used to be on `http://<host>:8080`. Add
+`PUBLIC_HOSTNAME`, `HTTP_PORT=80` and `HTTPS_PORT=443` to your existing `.env` (see
+`.env.example`), set `SECURE_COOKIES=true`, and change `http://` origins in
+`CSRF_TRUSTED_ORIGINS` / `CORS_ALLOWED_ORIGINS` to `https://`.
+
+Keep `SECURE_SSL_REDIRECT=false`: nginx already redirects to HTTPS, and Django's own
+redirect would break the internal health checks. To enable HSTS once you use a trusted
+certificate, set `SECURE_HSTS_SECONDS=31536000`.
 
 ## Local development (without Docker)
 
@@ -398,6 +416,7 @@ Disk: plan roughly 1 GB per 10 hours of 16 kHz mono WAV, plus 5–10 GB for AI m
 ```
 backend/            Django project (config/, apps/accounts, apps/meetings, apps/recordings, apps/transcription, apps/speakers, apps/core)
 frontend/           React + TypeScript (Vite) app, nginx config
+nginx/              HTTPS entry point (Dockerfile, config template, certificate script, certs/)
 docker-compose.yml  Full stack (CPU)
 docker-compose.gpu.yml  Optional NVIDIA GPU override
 .env.example        Sample configuration
