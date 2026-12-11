@@ -12,6 +12,7 @@ Pipeline per window: audio -> VAD -> utterances -> speaker turns (diarization)
 """
 
 import logging
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 import numpy as np
@@ -211,19 +212,15 @@ def _recognize_clip(clip, prompts, previous_language) -> tuple[engine.LanguageGu
     return (guess, results) if results else None
 
 
-def _recognize(meeting, take, audio: np.ndarray, start: float, prompts: dict[str, str]) -> list[TranscriptSegment]:
+def hear(
+    audio: np.ndarray, timeline: float, prompts: dict[str, str], previous_language: str | None
+) -> Iterator[tuple[list[Heard], list[diarize.LocalVoice] | None]]:
     """
-    Per utterance: split into speaker turns, recognise each turn (language detection,
-    transcription, translation), then link the turns' voices to the meeting's speakers.
+    Recognise speech in `audio`, which starts at `timeline` seconds on the meeting timeline.
+    Yields, per utterance, the speaker turns heard (language detection, transcription,
+    translation) and the local voices that said something (None without diarization).
+    Voice labels are only unique within one utterance.
     """
-    timeline = take.start_offset + start
-    saved = []
-    previous_language = (
-        TranscriptSegment.objects.filter(take=take)
-        .order_by("-start_timestamp")
-        .values_list("original_language", flat=True)
-        .first()
-    )
     for utt in split_utterances(audio):
         clip = audio[int(utt.start * SAMPLE_RATE) : int(utt.end * SAMPLE_RATE) + 1]
         if len(clip) < 0.3 * SAMPLE_RATE:
@@ -258,12 +255,43 @@ def _recognize(meeting, take, audio: np.ndarray, start: float, prompts: dict[str
             )
             previous_language = guess.code
             prompts[guess.code] = text[-200:]
-        # Only voices that said something become (or update) speakers, so noise does not create people.
+        if not heard:
+            continue
+        # Only voices that said something count, so noise does not create people.
+        spoken = {h.voice for h in heard}
+        yield heard, ([v for v in voices if v.label in spoken] if voices is not None else None)
+
+
+def segment_fields(h: Heard) -> dict:
+    """TranscriptSegment fields for recognised speech."""
+    return {
+        "start_timestamp": round(h.start, 3),
+        "end_timestamp": round(max(h.end, h.start), 3),
+        "original_language": h.language.code,
+        "is_mixed_language": h.language.mixed,
+        "language_probability": round(h.language.probability, 4),
+        "original_text": h.text,
+        "english_text": h.english,
+        "words": h.words,
+        "avg_logprob": h.avg_logprob,
+        "no_speech_prob": h.no_speech_prob,
+    }
+
+
+def _recognize(meeting, take, audio: np.ndarray, start: float, prompts: dict[str, str]) -> list[TranscriptSegment]:
+    """Recognise a live window, link its voices to the meeting's speakers, and save the segments."""
+    previous_language = (
+        TranscriptSegment.objects.filter(take=take)
+        .order_by("-start_timestamp")
+        .values_list("original_language", flat=True)
+        .first()
+    )
+    saved = []
+    for heard, voices in hear(audio, take.start_offset + start, prompts, previous_language):
         speakers = {}
-        if voices is not None:
-            spoken = {h.voice for h in heard}
+        if voices:
             try:
-                speakers, _ = speaker_services.assign_speakers(meeting, [v for v in voices if v.label in spoken])
+                speakers, _ = speaker_services.assign_speakers(meeting, voices)
             except Exception:
                 logger.exception("Speaker assignment failed; segments saved without speaker")
         for h in heard:
@@ -272,17 +300,8 @@ def _recognize(meeting, take, audio: np.ndarray, start: float, prompts: dict[str
                     meeting=meeting,
                     take=take,
                     speaker=speakers.get(h.voice),
-                    start_timestamp=round(h.start, 3),
-                    end_timestamp=round(h.end, 3),
-                    original_language=h.language.code,
-                    is_mixed_language=h.language.mixed,
-                    language_probability=round(h.language.probability, 4),
-                    original_text=h.text,
-                    english_text=h.english,
-                    words=h.words,
-                    avg_logprob=h.avg_logprob,
-                    no_speech_prob=h.no_speech_prob,
                     source=SegmentSource.LIVE,
+                    **segment_fields(h),
                 )
             )
     return saved
@@ -302,4 +321,8 @@ def serialize_segment(seg: TranscriptSegment) -> dict:
         "source": seg.source,
         "is_final": seg.is_final,
         "is_manually_edited": seg.is_manually_edited,
+        "auto_original_text": seg.auto_original_text,
+        "auto_english_text": seg.auto_english_text,
+        "edited_by_name": seg.edited_by.username if seg.edited_by_id and seg.edited_by else None,
+        "edited_at": seg.edited_at.isoformat() if seg.edited_at else None,
     }

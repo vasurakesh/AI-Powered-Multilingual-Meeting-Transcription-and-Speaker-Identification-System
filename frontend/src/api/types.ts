@@ -91,7 +91,31 @@ export interface RecordingSummary {
   bytes_received: number
   audio_notes: string
   transcription: TranscriptionProgress
+  refinement?: RefinementState
   takes: TakeSummary[]
+}
+
+/** What post-meeting refinement changed (see backend apps/transcription/refine.py). */
+export interface RefinementSummary {
+  mode?: 'full' | 'speakers'
+  model?: string | null
+  started_at?: string
+  finished_at?: string
+  live_segments?: number
+  final_segments?: number
+  kept_edits?: number
+  recovered_segments?: number
+  recovered_seconds?: number
+  speakers_before?: number
+  speakers_after?: number
+}
+
+/** Post-meeting refinement: progress 0-1 while it runs; refined_at once the final transcript exists. */
+export interface RefinementState {
+  progress: number
+  refined_at: string | null
+  error: string
+  summary: RefinementSummary
 }
 
 /** Seconds of received audio already transcribed; also pushed live as `transcript.progress`. */
@@ -115,6 +139,11 @@ export interface TranscriptSegment {
   source: 'live' | 'final'
   is_final: boolean
   is_manually_edited: boolean
+  /** The automatic text, kept while a person's edit is in place. */
+  auto_original_text?: string
+  auto_english_text?: string
+  edited_by_name?: string | null
+  edited_at?: string | null
 }
 
 /** A voice detected in a meeting ("Person 1", ...), optionally renamed. */

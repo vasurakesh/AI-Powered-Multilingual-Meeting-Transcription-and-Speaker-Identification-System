@@ -140,6 +140,32 @@ export function useMeetingRecording(meetingId: string) {
     [meetingId, addSegments, loadSpeakers],
   )
 
+  /** Correct a segment's text (or revert it to the automatic text). */
+  const editSegment = useCallback(
+    async (segmentId: number, fields: { original_text?: string; english_text?: string }) => {
+      addSegments([await transcriptApi.edit(meetingId, segmentId, fields)])
+    },
+    [meetingId, addSegments],
+  )
+
+  const revertSegment = useCallback(
+    async (segmentId: number) => {
+      addSegments([await transcriptApi.revert(meetingId, segmentId)])
+    },
+    [meetingId, addSegments],
+  )
+
+  /** Start post-meeting refinement again. */
+  const refine = useCallback(async () => {
+    try {
+      const s = await transcriptApi.refine(meetingId)
+      setSummary(s)
+      setMeeting((m) => (m ? { ...m, processing_status: s.processing_status } : m))
+    } catch (e) {
+      setError(errorMessage(e, 'Could not start refinement.'))
+    }
+  }, [meetingId])
+
   const refresh = useCallback(async () => {
     const [m, s] = await Promise.all([meetingsApi.get(meetingId), recordingApi.status(meetingId)])
     setMeeting(m)
@@ -401,6 +427,29 @@ export function useMeetingRecording(meetingId: string) {
       )
       return
     }
+    if (event.event === 'transcript.refined') {
+      // The final transcript replaced the live one: load it afresh.
+      void resync()
+      return
+    }
+    if (event.event === 'refine.progress') {
+      const { progress } = data as { progress: number }
+      setSummary((s) =>
+        s
+          ? {
+              ...s,
+              refinement: {
+                refined_at: null,
+                error: '',
+                summary: {},
+                ...s.refinement,
+                progress,
+              },
+            }
+          : s,
+      )
+      return
+    }
     if (event.event === 'speakers.updated') {
       const e = data as SpeakersEvent
       setSpeakers((old) => reuseUnchanged(old, e.speakers))
@@ -429,7 +478,7 @@ export function useMeetingRecording(meetingId: string) {
         s ? { ...s, chunks_received: s.chunks_received + 1, recorded_seconds: Math.max(s.recorded_seconds, chunk.end) } : s,
       )
     }
-  }, [addSegments, catchUpTranscript, loadSpeakers, remapMerged])
+  }, [addSegments, catchUpTranscript, loadSpeakers, remapMerged, resync])
 
   return {
     segments,
@@ -437,6 +486,9 @@ export function useMeetingRecording(meetingId: string) {
     renameSpeaker,
     mergeSpeakers,
     reassignSegments,
+    editSegment,
+    revertSegment,
+    refine,
     resync,
     meeting,
     summary,

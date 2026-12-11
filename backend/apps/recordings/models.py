@@ -27,6 +27,7 @@ class RecordingTake(models.Model):
     asr_until = models.FloatField(default=0, help_text="Seconds of this take already transcribed.")
     asr_lock_until = models.DateTimeField(null=True, blank=True)
     asr_error = models.TextField(blank=True)
+    refine_until = models.FloatField(default=0, help_text="Seconds of this take reprocessed by refinement.")
     last_chunk_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 

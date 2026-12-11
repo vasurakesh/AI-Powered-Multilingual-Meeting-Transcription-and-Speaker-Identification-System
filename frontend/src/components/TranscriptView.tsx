@@ -1,5 +1,19 @@
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward'
-import { Box, Button, Chip, Menu, MenuItem, Stack, ToggleButton, ToggleButtonGroup, Tooltip, Typography } from '@mui/material'
+import EditIcon from '@mui/icons-material/EditOutlined'
+import {
+  Box,
+  Button,
+  Chip,
+  IconButton,
+  Menu,
+  MenuItem,
+  Stack,
+  TextField,
+  ToggleButton,
+  ToggleButtonGroup,
+  Tooltip,
+  Typography,
+} from '@mui/material'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Speaker, TranscriptionMode, TranscriptSegment } from '../api/types'
 import { languageLabel } from '../lib/languages'
@@ -15,7 +29,14 @@ interface Props {
   onModeChange: (mode: TranscriptionMode) => void
   /** Present when the user may correct speakers. */
   onReassign?: (segmentIds: number[], speakerId: number | 'new') => Promise<void>
+  /** Present when the user may correct the text. */
+  onEdit?: SegmentEditFn
+  onRevert?: (segmentId: number) => Promise<void>
+  /** "draft" for the live transcript, "final" once post-meeting refinement replaced it. */
+  stage?: 'draft' | 'final'
 }
+
+export type SegmentEditFn = (segmentId: number, fields: { original_text?: string; english_text?: string }) => Promise<void>
 
 /**
  * Chronological transcript as a sequence of speaker turns. Each turn has the
@@ -24,7 +45,17 @@ interface Props {
  * English only; Mode B shows the original speech with its English translation.
  * Keeps the newest line in view unless the reader has scrolled up.
  */
-export function TranscriptView({ segments, speakers, mode, onModeChange, onReassign, title = 'Live transcript' }: Props) {
+export function TranscriptView({
+  segments,
+  speakers,
+  mode,
+  onModeChange,
+  onReassign,
+  onEdit,
+  onRevert,
+  stage,
+  title = 'Live transcript',
+}: Props) {
   const scroller = useRef<HTMLDivElement>(null)
   const stickToBottom = useRef(true)
   const [menu, setMenu] = useState<{ anchor: HTMLElement; turn: Turn } | null>(null)
@@ -65,7 +96,25 @@ export function TranscriptView({ segments, speakers, mode, onModeChange, onReass
   return (
     <Stack sx={{ height: '100%', minHeight: 0 }}>
       <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
-        <Typography variant="h6">{title}</Typography>
+        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+          <Typography variant="h6">{title}</Typography>
+          {stage && (
+            <Tooltip
+              title={
+                stage === 'final'
+                  ? 'Produced by reprocessing the whole recording after the meeting.'
+                  : 'Live transcript. It is refined automatically once the meeting is stopped.'
+              }
+            >
+              <Chip
+                size="small"
+                color={stage === 'final' ? 'success' : 'default'}
+                variant="outlined"
+                label={stage === 'final' ? 'Final' : 'Draft'}
+              />
+            </Tooltip>
+          )}
+        </Stack>
         <ToggleButtonGroup
           size="small"
           exclusive
@@ -106,6 +155,8 @@ export function TranscriptView({ segments, speakers, mode, onModeChange, onReass
                 speaker={turn.speakerId != null ? byId.get(turn.speakerId) : undefined}
                 mode={mode}
                 onHeadingClick={onReassign ? openMenu : undefined}
+                onEdit={onEdit}
+                onRevert={onRevert}
               />
             ))}
           </Stack>
@@ -146,6 +197,8 @@ interface TurnProps {
   speaker: Speaker | undefined
   mode: TranscriptionMode
   onHeadingClick?: (anchor: HTMLElement, turn: Turn) => void
+  onEdit?: SegmentEditFn
+  onRevert?: (segmentId: number) => Promise<void>
 }
 
 /**
@@ -153,7 +206,7 @@ interface TurnProps {
  * the last turn, not the whole transcript.
  */
 const TurnBlock = memo(
-  function TurnBlock({ turn, speaker, mode, onHeadingClick }: TurnProps) {
+  function TurnBlock({ turn, speaker, mode, onHeadingClick, onEdit, onRevert }: TurnProps) {
     const color = speakerColor(speaker)
     return (
       <Box
@@ -193,7 +246,7 @@ const TurnBlock = memo(
         </Typography>
         <Stack spacing={1}>
           {turn.segments.map((s) => (
-            <SegmentLine key={s.id} segment={s} mode={mode} />
+            <SegmentLine key={s.id} segment={s} mode={mode} onEdit={onEdit} onRevert={onRevert} />
           ))}
         </Stack>
       </Box>
@@ -203,41 +256,184 @@ const TurnBlock = memo(
     a.speaker === b.speaker &&
     a.mode === b.mode &&
     a.onHeadingClick === b.onHeadingClick &&
+    a.onEdit === b.onEdit &&
+    a.onRevert === b.onRevert &&
     a.turn.speakerId === b.turn.speakerId &&
     a.turn.segments.length === b.turn.segments.length &&
     a.turn.segments.every((s, i) => s === b.turn.segments[i]),
 )
 
-function SegmentLine({ segment: s, mode }: { segment: TranscriptSegment; mode: TranscriptionMode }) {
+interface LineProps {
+  segment: TranscriptSegment
+  mode: TranscriptionMode
+  onEdit?: SegmentEditFn
+  onRevert?: (segmentId: number) => Promise<void>
+}
+
+function SegmentLine({ segment: s, mode, onEdit, onRevert }: LineProps) {
+  const [editing, setEditing] = useState(false)
   const english = s.english_text || s.original_text
   const showOriginal = mode === 'original_and_english' && s.original_language !== 'en'
   return (
-    <Box sx={{ display: 'grid', gridTemplateColumns: '72px 1fr', gap: 1.5 }}>
+    <Box
+      sx={{
+        display: 'grid',
+        gridTemplateColumns: '72px 1fr auto',
+        gap: 1.5,
+        '&:hover .segment-edit, &:focus-within .segment-edit': { opacity: 1 },
+      }}
+      data-testid="segment"
+    >
       <Tooltip title={`${s.start_timestamp.toFixed(1)}s – ${s.end_timestamp.toFixed(1)}s`}>
         <Typography variant="caption" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums', pt: 0.3 }}>
           [{formatDuration(s.start_timestamp)}]
         </Typography>
       </Tooltip>
-      <Box>
-        {showOriginal ? (
-          <>
-            <Typography lang={s.original_language}>{s.original_text}</Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ fontStyle: 'italic' }}>
-              {english}
-            </Typography>
-          </>
-        ) : (
-          <Typography>{english}</Typography>
-        )}
-        {s.original_language !== 'en' && (
-          <Chip
+      {editing && onEdit ? (
+        <SegmentEditor segment={s} onEdit={onEdit} onDone={() => setEditing(false)} />
+      ) : (
+        <Box>
+          {showOriginal ? (
+            <>
+              <Typography lang={s.original_language}>{s.original_text}</Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ fontStyle: 'italic' }}>
+                {english}
+              </Typography>
+            </>
+          ) : (
+            <Typography>{english}</Typography>
+          )}
+          {(s.original_language !== 'en' || s.is_manually_edited) && (
+            <Stack direction="row" spacing={1} sx={{ mt: 0.5, alignItems: 'center' }}>
+              {s.original_language !== 'en' && (
+                <Chip
+                  size="small"
+                  variant="outlined"
+                  label={languageLabel(s.original_language, s.is_mixed_language)}
+                  sx={{ height: 20, fontSize: 11 }}
+                />
+              )}
+              {s.is_manually_edited && <EditedNote segment={s} onRevert={onRevert} />}
+            </Stack>
+          )}
+        </Box>
+      )}
+      {onEdit && !editing ? (
+        <Tooltip title="Correct this text">
+          <IconButton
+            className="segment-edit"
             size="small"
-            variant="outlined"
-            label={languageLabel(s.original_language, s.is_mixed_language)}
-            sx={{ mt: 0.5, height: 20, fontSize: 11 }}
-          />
-        )}
-      </Box>
+            aria-label="Edit text"
+            onClick={() => setEditing(true)}
+            sx={{ opacity: 0.25, alignSelf: 'start', transition: 'opacity 150ms' }}
+          >
+            <EditIcon fontSize="small" />
+          </IconButton>
+        </Tooltip>
+      ) : (
+        <span />
+      )}
     </Box>
+  )
+}
+
+/** "Edited by …" with the automatic text on hover and a way back to it. */
+function EditedNote({ segment: s, onRevert }: { segment: TranscriptSegment; onRevert?: (id: number) => Promise<void> }) {
+  const automatic =
+    s.original_language === 'en' || !s.auto_original_text
+      ? s.auto_english_text
+      : `${s.auto_original_text} / ${s.auto_english_text}`
+  return (
+    <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
+      <Tooltip title={automatic ? `Automatic text: ${automatic}` : 'Edited by hand'}>
+        <Chip
+          size="small"
+          color="secondary"
+          variant="outlined"
+          label={s.edited_by_name ? `Edited by ${s.edited_by_name}` : 'Edited'}
+          sx={{ height: 20, fontSize: 11 }}
+        />
+      </Tooltip>
+      {onRevert && (
+        <Button size="small" sx={{ minWidth: 0, py: 0, fontSize: 11 }} onClick={() => void onRevert(s.id)}>
+          Revert
+        </Button>
+      )}
+    </Stack>
+  )
+}
+
+function SegmentEditor({
+  segment: s,
+  onEdit,
+  onDone,
+}: {
+  segment: TranscriptSegment
+  onEdit: SegmentEditFn
+  onDone: () => void
+}) {
+  const bilingual = s.original_language !== 'en'
+  const [original, setOriginal] = useState(s.original_text)
+  const [english, setEnglish] = useState(s.english_text || s.original_text)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const changed = english.trim() !== (s.english_text || s.original_text) || (bilingual && original.trim() !== s.original_text)
+  const valid = english.trim().length > 0 && (!bilingual || original.trim().length > 0)
+
+  const save = async () => {
+    setSaving(true)
+    setError(null)
+    try {
+      await onEdit(s.id, bilingual ? { original_text: original.trim(), english_text: english.trim() } : { english_text: english.trim() })
+      onDone()
+    } catch {
+      setError('Could not save the correction. Try again.')
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Stack
+      spacing={1}
+      component="form"
+      onSubmit={(e: React.FormEvent) => {
+        e.preventDefault()
+        if (changed && valid) void save()
+      }}
+      onKeyDown={(e: React.KeyboardEvent) => e.key === 'Escape' && onDone()}
+    >
+      {bilingual && (
+        <TextField
+          size="small"
+          multiline
+          label={`Original (${languageLabel(s.original_language)})`}
+          value={original}
+          onChange={(e) => setOriginal(e.target.value)}
+          slotProps={{ htmlInput: { lang: s.original_language } }}
+          autoFocus
+        />
+      )}
+      <TextField
+        size="small"
+        multiline
+        label="English"
+        value={english}
+        onChange={(e) => setEnglish(e.target.value)}
+        autoFocus={!bilingual}
+      />
+      {error && (
+        <Typography variant="caption" color="error">
+          {error}
+        </Typography>
+      )}
+      <Stack direction="row" spacing={1}>
+        <Button type="submit" size="small" variant="contained" disabled={!changed || !valid || saving}>
+          {saving ? 'Saving…' : 'Save'}
+        </Button>
+        <Button size="small" onClick={onDone} disabled={saving}>
+          Cancel
+        </Button>
+      </Stack>
+    </Stack>
   )
 }

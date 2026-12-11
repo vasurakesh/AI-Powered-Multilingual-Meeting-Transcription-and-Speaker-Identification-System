@@ -10,6 +10,7 @@ from apps.meetings.models import AudioStatus, Meeting, ProcessingStatus, Recordi
 from apps.recordings.models import RecordingTake
 from apps.recordings.services import broadcast, recording_summary
 
+from . import refine
 from .pipeline import available_seconds, take_is_final, transcribe_take
 
 logger = logging.getLogger(__name__)
@@ -71,6 +72,8 @@ def transcribe_take_task(take_id: int) -> str:
 
 def _update_meeting_status(meeting_pk: int, failed: bool = False) -> None:
     meeting = Meeting.objects.get(pk=meeting_pk)
+    if meeting.processing_status == ProcessingStatus.POST_PROCESSING:
+        return  # refinement owns the status until it finishes
     finished = meeting.recording_status == RecordingStatus.STOPPED and meeting.audio_status in (
         AudioStatus.READY,
         AudioStatus.INCOMPLETE,
@@ -87,6 +90,8 @@ def _update_meeting_status(meeting_pk: int, failed: bool = False) -> None:
         meeting.processing_status = status
         meeting.save(update_fields=["processing_status", "updated_at"])
         broadcast(meeting, "recording.status", recording_summary(meeting))
+    if status == ProcessingStatus.COMPLETED and settings.REFINE_ENABLED and meeting.refined_at is None:
+        refine.start_refinement(meeting)  # live transcript is complete: start the final pass
 
 
 @shared_task(name="transcription.transcribe_meeting", queue="asr")
@@ -98,3 +103,46 @@ def transcribe_meeting_task(meeting_pk: int) -> int:
     if not takes:
         _update_meeting_status(meeting_pk)
     return len(takes)
+
+
+@shared_task(name="transcription.refine_meeting", queue="asr", acks_late=True)
+def refine_meeting_task(meeting_pk: int) -> str:
+    """
+    Post-meeting refinement, one slice per run: the task re-queues itself until the whole
+    recording is done, so live transcription of other meetings gets the worker in between.
+    """
+    if not refine.claim(meeting_pk):
+        return "busy"
+    meeting = Meeting.objects.get(pk=meeting_pk)
+    try:
+        done = refine.refine_slice(meeting)
+        if done:
+            refine.finish(meeting)
+    except Exception as exc:  # the live transcript stays usable if refinement fails
+        logger.exception("Refinement of meeting %s failed", meeting.meeting_id)
+        refine.fail(meeting, exc)
+        return "failed"
+    finally:
+        refine.release(meeting_pk)
+    if not done:
+        refine_meeting_task.delay(meeting_pk)
+        return "continuing"
+    return "done"
+
+
+@shared_task(name="transcription.recover_stalled_refinements")
+def recover_stalled_refinements() -> int:
+    """Safety net for refinements lost to a worker or broker restart (they resume where they stopped)."""
+    now = timezone.now()
+    stalled = list(
+        Meeting.objects.filter(
+            processing_status=ProcessingStatus.POST_PROCESSING, updated_at__lt=now - timedelta(minutes=30)
+        )
+        .filter(Q(refine_lock_until__isnull=True) | Q(refine_lock_until__lt=now))
+        .values_list("pk", flat=True)
+    )
+    for pk in stalled:
+        refine_meeting_task.delay(pk)
+    if stalled:
+        logger.info("Re-queued refinement for %d meeting(s)", len(stalled))
+    return len(stalled)
