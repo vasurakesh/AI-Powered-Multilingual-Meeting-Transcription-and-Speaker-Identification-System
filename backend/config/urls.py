@@ -9,4 +9,5 @@ urlpatterns = [
     path("api/", include("apps.recordings.urls")),
     path("api/", include("apps.transcription.urls")),
     path("api/", include("apps.speakers.urls")),
+    path("api/", include("apps.exports.urls")),
 ]

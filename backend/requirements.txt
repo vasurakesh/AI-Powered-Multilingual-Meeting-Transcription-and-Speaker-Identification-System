@@ -24,3 +24,9 @@ faster-whisper>=1.1,<2
 # Speaker diarization (Pyannote speaker embeddings). PyTorch itself is installed first,
 # from the CPU or CUDA wheel index (see Dockerfile), to keep the CPU image small.
 pyannote.audio>=4.0,<5
+
+# Transcript exports (Phase 7): Word, PDF with HarfBuzz text shaping for Hindi, time zones
+python-docx>=1.1,<2
+fpdf2>=2.8,<3
+uharfbuzz>=0.40
+tzdata

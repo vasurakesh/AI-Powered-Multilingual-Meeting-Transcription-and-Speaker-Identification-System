@@ -23,6 +23,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { errorMessage } from '../api/client'
 import { meetingsApi, type MeetingFilters } from '../api/meetings'
 import type { Meeting, Paginated } from '../api/types'
+import { DownloadMenu } from '../components/DownloadMenu'
 import { MeetingDialog } from '../components/MeetingDialog'
 import { ProcessingChip, RecordingChip } from '../components/StatusChip'
 import { formatDateTime } from '../lib/format'
@@ -159,7 +160,8 @@ export default function MeetingsPage() {
                   <TableCell>
                     <ProcessingChip status={m.processing_status} />
                   </TableCell>
-                  <TableCell align="right">
+                  <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                    {m.recording_status === 'stopped' && <DownloadMenu meeting={m} compact />}
                     {m.can_edit && (
                       <>
                         <Tooltip title="Edit">

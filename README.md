@@ -314,6 +314,48 @@ created, at the cost of slightly more confusion between the two most similar voi
 Most of the remaining error there is speech missed or falsely detected by voice-activity
 detection, not speaker confusion; Phase 8 will look at that.
 
+## What Phase 7 delivers: downloads and export
+
+Every finished meeting has a **Download** button on its page and a download icon in the
+meeting list. It offers:
+
+| Kind | Format | Contents |
+|---|---|---|
+| Transcript | PDF | Print-ready: title, date, time, duration, languages, a speaker table (speaking time, share, turns), then each turn with its timestamps. Colours match the dashboard. |
+| Transcript | Word (DOCX) | The same content, editable |
+| Transcript | Text (TXT) | `MEETING TITLE:`, `DATE:`, … then `PERSON 1 (Chairman)` / `[10:05:12]` / text, as in the specification. UTF-8 with BOM and Windows line endings so Notepad shows Hindi correctly. |
+| Transcript | Subtitles (SRT) | Cues timed against the downloadable recording, "Name: text", at most two lines per cue |
+| Transcript | Data (JSON) | Meeting, speakers, speaker turns and every segment (original and English text, language, times, edit flags) |
+| Recording | WAV | The processed meeting audio (48 kHz mono) |
+| Recording | MP3 | The same, smaller (LAME VBR quality 2) |
+| Recording | Original | The browser's WebM recording, untouched; a ZIP if the meeting has several takes (after a reload or microphone change) |
+
+Options in the menu:
+
+- **English** or **Original + English** (Hindi line, then its English translation).
+- **Time of day** (`[10:05:12]`, in the browser's time zone) or **Since start** (`[00:02:15]`).
+
+How it works:
+
+- Files are built in the background by the `default` Celery worker and kept in
+  `EXPORTS_ROOT/<meeting id>/`. Asking again for the same file with the same options
+  reuses it unless the transcript, speaker names or audio changed since; an outdated copy
+  is replaced. The WAV and a single-take original are served straight from the recording.
+- Speakers appear in chronological order with consecutive lines merged into turns, and
+  renamed speakers show as `PERSON 2 (Chairman)`. Manual edits are used; a transcript
+  that is still being refined is labelled "Draft transcript".
+- Downloads are authorised like the meeting itself (owner, admin, or a user allowed to
+  view it). The browser gets a signed link that names the file and user and expires after
+  `EXPORT_LINK_SECONDS` (default 5 minutes). Each download is written to the audit log.
+- Everything works offline. The PDF fonts (Noto Sans and Noto Sans Devanagari, SIL Open
+  Font License) are in the repository, and Hindi is shaped with HarfBuzz, so conjuncts and
+  vowel signs print correctly. DOCX uses the fonts on the reader's PC ("Nirmala UI" for
+  Hindi on Windows).
+
+Checked in a real browser on a 64 s, 4-speaker English/Hindi meeting: all eight files
+downloaded from the meeting page; the PDF and DOCX open with correct Hindi, and the WAV
+(64.1 s), MP3 (64.2 s) and WebM play.
+
 ## Quick start (Docker)
 
 Requirements: Docker Engine 24+ with Docker Compose v2. 4 CPU cores and 8 GB RAM are
@@ -472,6 +514,9 @@ npm run build
 | PATCH | `/api/meetings/{id}/transcript/{segment_id}/` | owner/admin | Correct text: `{"original_text": "…", "english_text": "…"}` (automatic text kept) |
 | POST | `/api/meetings/{id}/transcript/{segment_id}/revert/` | owner/admin | Back to the automatic text |
 | POST | `/api/meetings/{id}/refine/` | owner/admin | Run post-meeting refinement again (edits are kept) |
+| GET / POST | `/api/meetings/{id}/exports/` | viewer | List exports / request one: `{"file_type": "pdf", "mode": "original_and_english", "timestamps": "clock", "tz": "Asia/Kolkata"}` (200 when ready, 202 while building). Types: `pdf`, `docx`, `txt`, `srt`, `json`, `wav`, `mp3`, `original` |
+| GET | `/api/meetings/{id}/exports/{export_id}/` | viewer | Export status; `download_url` once ready |
+| GET | `/api/downloads/{token}/` | signed link | The file itself (link expires after `EXPORT_LINK_SECONDS`) |
 | WS | `/ws/meetings/{id}/?token=<access>` | viewer | Live `recording.status`, `transcript.segment`, `transcript.progress`, `speakers.updated`, `refine.progress` and `transcript.refined` events |
 | GET | `/api/audit-logs/` | admin | Audit trail |
 | GET | `/api/health/live/`, `/api/health/ready/` | anyone | Liveness / readiness (DB + Redis) |
@@ -485,7 +530,7 @@ All settings come from environment variables; see [`.env.example`](.env.example)
 full list with comments. Key ones: `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`,
 `CSRF_TRUSTED_ORIGINS`, `POSTGRES_*`, `JWT_ACCESS_MINUTES`, `JWT_REFRESH_HOURS`,
 `WEB_CONCURRENCY`, `CELERY_CONCURRENCY`, `AI_DEVICE`, `MEETING_DEFAULT_MAX_SPEAKERS`,
-`HF_HUB_OFFLINE`, `REFINE_ENABLED`, `REFINE_TRANSCRIBE`, `REFINE_WHISPER_MODEL`, `TRANSCRIPT_REMOVE_FILLERS`.
+`HF_HUB_OFFLINE`, `REFINE_ENABLED`, `REFINE_TRANSCRIBE`, `REFINE_WHISPER_MODEL`, `TRANSCRIPT_REMOVE_FILLERS`, `EXPORT_LINK_SECONDS`.
 
 ## Hardware requirements
 
@@ -506,8 +551,8 @@ Disk: plan roughly 1 GB per 10 hours of 16 kHz mono WAV, plus 5–10 GB for AI m
 3. **Speech recognition**: Faster-Whisper, English/Hindi, translation, timestamps ✓
 4. **Speaker diarization**: Pyannote embeddings, consistent speaker IDs, speaker management ✓
 5. **Live dashboard**: live speaker-wise transcript, processing progress, viewers, reconnection ✓
-6. **Post-processing**: full re-transcription, whole-meeting speaker matching, transcript editing, offline installation ← *this phase*
-7. Download and export: WAV/MP3, TXT/DOCX/PDF/SRT/JSON
+6. **Post-processing**: full re-transcription, whole-meeting speaker matching, transcript editing, offline installation ✓
+7. **Download and export**: WAV/MP3/original, TXT/DOCX/PDF/SRT/JSON, signed download links ← *this phase*
 8. Testing and optimisation: long meetings, WER/DER measurement, production hardening
 
 ## Repository layout
