@@ -20,6 +20,25 @@ class TranscriptSegmentSerializer(serializers.ModelSerializer):
             "source",
             "is_final",
             "is_manually_edited",
+            "auto_original_text",
+            "auto_english_text",
+            "edited_by_name",
+            "edited_at",
             "created_at",
         ]
         read_only_fields = fields
+
+    edited_by_name = serializers.SerializerMethodField()
+
+    def get_edited_by_name(self, obj) -> str | None:
+        return obj.edited_by.username if obj.edited_by_id and obj.edited_by else None
+
+
+class SegmentEditSerializer(serializers.Serializer):
+    original_text = serializers.CharField(max_length=10000, required=False, trim_whitespace=True)
+    english_text = serializers.CharField(max_length=10000, required=False, trim_whitespace=True)
+
+    def validate(self, attrs):
+        if not attrs:
+            raise serializers.ValidationError("Send original_text and/or english_text.")
+        return attrs

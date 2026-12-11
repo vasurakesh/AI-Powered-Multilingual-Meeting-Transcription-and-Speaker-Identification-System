@@ -258,6 +258,62 @@ Measured on a 4-vCPU VM with Chrome:
 | Web server killed mid-meeting, speaker renamed while it was down, server restarted | Recording continued. Viewer reconnected after about 10 s and showed the new name |
 | 3,000-line, 4-hour meeting with 10 speakers (production build) | Page opens in 2.2 s. 20 new lines pushed live caused no long main-thread tasks |
 
+## What Phase 6 delivers: post-meeting refinement
+
+After **Stop**, once the live transcript has caught up with the audio, the recording is
+processed again as a whole, and the result replaces the live (draft) transcript. It starts
+automatically; the meeting shows **Refining** with a progress bar until the transcript is
+marked **Final**.
+
+- **Full re-transcription.** The final recording (`meeting.wav`) is transcribed again,
+  with the same per-utterance language detection and Hindi→English translation as the live
+  pass. `REFINE_WHISPER_MODEL` can name a larger model for this pass only (for example
+  `small` live and `medium` or `large-v3` afterwards). With `REFINE_TRANSCRIBE=false` the
+  live text is kept and only speakers are refined, which is much faster.
+- **Speakers matched across the whole meeting.** Live diarization decides who is speaking
+  utterance by utterance, so a short or noisy first turn can create an extra "Person N".
+  Refinement clusters every speaker turn of the meeting together, dissolves "speakers" with
+  too little speech to be a participant, links the result to the speakers found live (names
+  given during the meeting are kept) and numbers them in order of first speech.
+- **Timestamps reconciled.** Final timestamps come from each take's measured position in
+  the final recording, so they match the downloadable audio.
+- **Missing speech recovered.** Passages the live pass never transcribed (for example while
+  the AI worker was restarting) are picked up, and the summary says how many.
+- **Readability.** Sentences start with a capital and end with punctuation (`।` for Hindi).
+  `TRANSCRIPT_REMOVE_FILLERS=true` also drops "um", "uh", "hmm" from the English text.
+- **Manual edits win.** Click the pencil beside a line to correct its text (original and
+  English). Edited lines are marked "Edited by …", keep the automatic text (shown on hover)
+  and can be reverted. Refinement never overwrites an edited line or a speaker a person
+  assigned by hand. **Refine again** re-runs the pass at any time, keeping edits.
+- **Never at the expense of recording.** Refinement runs on the AI worker in slices of
+  `REFINE_SLICE_SECONDS` of audio and re-queues itself in between, so live transcription of
+  another meeting is not held up. If the worker restarts it continues where it stopped
+  (`recover_stalled_refinements` in Celery beat re-queues a lost run). If it fails, the live
+  transcript stays as it was and the error is shown with a **Retry** button. The original
+  recording is never modified.
+
+Measured on a 4-vCPU VM, CPU only, with the AI worker's internet access blocked
+(`HF_HUB_OFFLINE=1`, proxy pointed at a closed port):
+
+| Check | Result |
+|---|---|
+| 64 s meeting, 4 speakers (2 English, 2 Hindi), recorded in Chrome; `small` live, `medium` for refinement | Refinement took 75 s. Speakers 4 live, 4 final (correct). Hindi translations improved, e.g. "There were lots of wood there." became "The wood was very expensive." |
+| Same meeting: one line corrected by hand, then **Refine again** | The edit was kept, marked "Edited by admin", with the automatic text on hover |
+| Internet use | No requests from the web page to anything but the server; no Hugging Face requests in any worker log |
+
+Speaker re-clustering on the Phase 4 evaluation set (speakers found, then diarization error rate):
+
+| Recording | Live | After refinement |
+|---|---|---|
+| LibriSpeech, 5 speakers | 5 found, DER 3.1% | 5 found, DER 3.1% |
+| LibriSpeech, 10 speakers | 10 found, DER 4.2% | 10 found, DER 4.2% |
+| AMI far-field meeting (10 min, 4 speakers) | 10 found, DER 26.8% | 5 found, DER 28.0% |
+
+On the far-field recording, refinement removes most of the extra "people" the live pass
+created, at the cost of slightly more confusion between the two most similar voices.
+Most of the remaining error there is speech missed or falsely detected by voice-activity
+detection, not speaker confusion; Phase 8 will look at that.
+
 ## Quick start (Docker)
 
 Requirements: Docker Engine 24+ with Docker Compose v2. 4 CPU cores and 8 GB RAM are
@@ -267,9 +323,13 @@ enough for Phase 1; AI phases need more (see [Hardware](#hardware-requirements))
 cp .env.example .env
 # Edit .env: set DJANGO_SECRET_KEY, DJANGO_ADMIN_PASSWORD and POSTGRES_PASSWORD,
 # and PUBLIC_HOSTNAME to the IP address or DNS name people will open (e.g. 192.168.1.20).
+# This server has internet access: let the AI worker download its models on first start.
+sed -i 's/^HF_HUB_OFFLINE=.*/HF_HUB_OFFLINE=0/' .env
 docker compose up -d --build
 docker compose ps          # wait until backend shows "healthy"
 ```
+
+For a server **without internet access**, see [Offline installation](#offline-installation).
 
 Open `https://<PUBLIC_HOSTNAME>` (for example <https://localhost>) and sign in with `DJANGO_ADMIN_USERNAME` /
 `DJANGO_ADMIN_PASSWORD`. The first administrator is created automatically on first
@@ -281,9 +341,44 @@ Useful commands:
 docker compose logs -f backend worker
 docker compose exec backend python manage.py createsuperuser
 docker compose exec backend python manage.py shell
-docker compose --profile beat up -d                     # also start Celery beat (re-queues stalled finalizations)
+docker compose --profile beat up -d                     # also start Celery beat (re-queues stalled finalizations and refinements)
 docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d   # GPU worker
 ```
+
+### Offline installation
+
+The application never needs the internet at runtime: speech recognition, translation and
+speaker identification run on the server, and the web page loads no external fonts or
+scripts. `HF_HUB_OFFLINE=1` (the default) stops the AI libraries from even trying to
+connect. Only building the images and fetching the AI models needs a connection, so do that
+once on any PC with internet and Docker, then copy the result to the server.
+
+On a PC **with** internet (Linux, macOS or Windows with WSL; Docker running):
+
+```bash
+git clone <this repository> && cd <repository>
+WHISPER_MODEL=medium scripts/offline-bundle.sh /path/to/usb/meetscribe-offline
+# Optional: REFINE_WHISPER_MODEL=large-v3 to add a larger model for the final pass,
+#           GPU=1 to include the NVIDIA GPU worker image.
+```
+
+The bundle (about 6–8 GB with `medium`) contains the Docker images, the AI models and the
+application files. The script checks that the models load with networking disabled.
+
+On the offline server (Docker Engine 24+ with Compose v2 already installed):
+
+```bash
+cd /path/to/usb/meetscribe-offline
+./install.sh /opt/meetscribe        # loads images, copies models, creates .env with random secrets
+cd /opt/meetscribe
+nano .env                           # set PUBLIC_HOSTNAME and DJANGO_ADMIN_PASSWORD
+docker compose up -d --no-build
+```
+
+To upgrade, build a new bundle and run `./install.sh /opt/meetscribe` again: it keeps your
+`.env`, database and recordings, then `docker compose up -d --no-build` restarts with the
+new version. If a model is missing, the AI worker's log says which one
+(`docker compose logs asr-worker`); recording keeps working regardless.
 
 ### GPU mode
 
@@ -374,7 +469,10 @@ npm run build
 | PATCH | `/api/meetings/{id}/speakers/{speaker_id}/` | owner/admin | Rename: `{"speaker_name": "Chairman"}` |
 | POST | `/api/meetings/{id}/speakers/merge/` | owner/admin | Same person twice: `{"source": 5, "target": 2}` |
 | PATCH | `/api/meetings/{id}/transcript/{segment_id}/speaker/` | owner/admin | Correct a segment: `{"speaker": 3}` or `{"new_speaker": true}` |
-| WS | `/ws/meetings/{id}/?token=<access>` | viewer | Live `recording.status`, `transcript.segment`, `transcript.progress` and `speakers.updated` events |
+| PATCH | `/api/meetings/{id}/transcript/{segment_id}/` | owner/admin | Correct text: `{"original_text": "…", "english_text": "…"}` (automatic text kept) |
+| POST | `/api/meetings/{id}/transcript/{segment_id}/revert/` | owner/admin | Back to the automatic text |
+| POST | `/api/meetings/{id}/refine/` | owner/admin | Run post-meeting refinement again (edits are kept) |
+| WS | `/ws/meetings/{id}/?token=<access>` | viewer | Live `recording.status`, `transcript.segment`, `transcript.progress`, `speakers.updated`, `refine.progress` and `transcript.refined` events |
 | GET | `/api/audit-logs/` | admin | Audit trail |
 | GET | `/api/health/live/`, `/api/health/ready/` | anyone | Liveness / readiness (DB + Redis) |
 | WS | `/ws/ping/?token=<access>` | user | Authenticated WebSocket check |
@@ -386,7 +484,8 @@ Meeting list filters: `search`, `date_from`, `date_to` (YYYY-MM-DD), `status`.
 All settings come from environment variables; see [`.env.example`](.env.example) for the
 full list with comments. Key ones: `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`,
 `CSRF_TRUSTED_ORIGINS`, `POSTGRES_*`, `JWT_ACCESS_MINUTES`, `JWT_REFRESH_HOURS`,
-`WEB_CONCURRENCY`, `CELERY_CONCURRENCY`, `AI_DEVICE`, `MEETING_DEFAULT_MAX_SPEAKERS`.
+`WEB_CONCURRENCY`, `CELERY_CONCURRENCY`, `AI_DEVICE`, `MEETING_DEFAULT_MAX_SPEAKERS`,
+`HF_HUB_OFFLINE`, `REFINE_ENABLED`, `REFINE_TRANSCRIBE`, `REFINE_WHISPER_MODEL`, `TRANSCRIPT_REMOVE_FILLERS`.
 
 ## Hardware requirements
 
@@ -406,8 +505,8 @@ Disk: plan roughly 1 GB per 10 hours of 16 kHz mono WAV, plus 5–10 GB for AI m
 2. **Audio recording**: browser microphone capture, continuous chunked upload, storage ✓
 3. **Speech recognition**: Faster-Whisper, English/Hindi, translation, timestamps ✓
 4. **Speaker diarization**: Pyannote embeddings, consistent speaker IDs, speaker management ✓
-5. **Live dashboard**: live speaker-wise transcript, processing progress, viewers, reconnection ← *this phase*
-6. Post-processing: full re-processing and refinement
+5. **Live dashboard**: live speaker-wise transcript, processing progress, viewers, reconnection ✓
+6. **Post-processing**: full re-transcription, whole-meeting speaker matching, transcript editing, offline installation ← *this phase*
 7. Download and export: WAV/MP3, TXT/DOCX/PDF/SRT/JSON
 8. Testing and optimisation: long meetings, WER/DER measurement, production hardening
 
@@ -417,6 +516,7 @@ Disk: plan roughly 1 GB per 10 hours of 16 kHz mono WAV, plus 5–10 GB for AI m
 backend/            Django project (config/, apps/accounts, apps/meetings, apps/recordings, apps/transcription, apps/speakers, apps/core)
 frontend/           React + TypeScript (Vite) app, nginx config
 nginx/              HTTPS entry point (Dockerfile, config template, certificate script, certs/)
+scripts/            offline-bundle.sh (build on a PC with internet) and offline-install.sh (run on the offline server)
 docker-compose.yml  Full stack (CPU)
 docker-compose.gpu.yml  Optional NVIDIA GPU override
 .env.example        Sample configuration

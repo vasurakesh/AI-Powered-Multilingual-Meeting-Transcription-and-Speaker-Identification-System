@@ -11,7 +11,7 @@ const RECORDING: Record<RecordingStatus, { label: string; color: ChipProps['colo
 const PROCESSING: Record<ProcessingStatus, { label: string; color: ChipProps['color'] }> = {
   pending: { label: 'Pending', color: 'default' },
   live: { label: 'Live', color: 'info' },
-  post_processing: { label: 'Post-processing', color: 'warning' },
+  post_processing: { label: 'Refining', color: 'warning' },
   completed: { label: 'Completed', color: 'success' },
   failed: { label: 'Failed', color: 'error' },
 }

@@ -83,6 +83,12 @@ class Meeting(models.Model):
     audio_duration = models.FloatField(null=True, blank=True, help_text="Seconds of recorded audio (pauses excluded).")
     audio_notes = models.TextField(blank=True, help_text="Problems found while assembling the recording.")
     stop_requested_at = models.DateTimeField(null=True, blank=True)
+    # Post-meeting refinement (Phase 6)
+    refine_progress = models.FloatField(default=0.0, help_text="Share of the recording refined so far, 0-1.")
+    refine_lock_until = models.DateTimeField(null=True, blank=True)
+    refined_at = models.DateTimeField(null=True, blank=True, help_text="When the final transcript was produced.")
+    refine_summary = models.JSONField(default=dict, blank=True, help_text="What the last refinement changed.")
+    refine_error = models.TextField(blank=True)
 
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="meetings_created")
     shared_with = models.ManyToManyField(

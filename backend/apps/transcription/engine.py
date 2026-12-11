@@ -8,6 +8,7 @@ mistaking accented English or Hindi for a related language.
 
 import logging
 import threading
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -18,27 +19,49 @@ from .audio import SAMPLE_RATE
 logger = logging.getLogger(__name__)
 
 _model = None
+_model_name: str | None = None
+_override: str | None = None  # set by use_model() for the post-meeting pass
 _lock = threading.Lock()
 
 
+def model_name() -> str:
+    return _override or settings.WHISPER_MODEL
+
+
 def get_model():
-    global _model
-    if _model is None:
+    """The Whisper model in use. Only one is kept in memory; switching models unloads the other."""
+    global _model, _model_name
+    name = model_name()
+    if _model is None or _model_name != name:
         with _lock:
-            if _model is None:
+            if _model is None or _model_name != name:
                 from faster_whisper import WhisperModel
 
+                _model = None  # free the previous model before loading another
                 device = settings.WHISPER_DEVICE
                 compute = settings.WHISPER_COMPUTE_TYPE or ("float16" if device == "cuda" else "int8")
-                logger.info("Loading Whisper model %s on %s (%s)", settings.WHISPER_MODEL, device, compute)
+                logger.info("Loading Whisper model %s on %s (%s)", name, device, compute)
                 _model = WhisperModel(
-                    settings.WHISPER_MODEL,
+                    name,
                     device=device,
                     compute_type=compute,
                     cpu_threads=settings.WHISPER_CPU_THREADS,
                     download_root=settings.WHISPER_DOWNLOAD_ROOT or None,
                 )
+                _model_name = name
     return _model
+
+
+@contextmanager
+def use_model(name: str | None):
+    """Run the enclosed recognition with another Whisper model (None or "" = the default)."""
+    global _override
+    previous = _override
+    _override = name or None
+    try:
+        yield
+    finally:
+        _override = previous
 
 
 @dataclass

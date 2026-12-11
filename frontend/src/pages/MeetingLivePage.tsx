@@ -250,7 +250,7 @@ export default function MeetingLivePage() {
             </Paper>
 
             <Paper sx={{ p: 2 }}>
-              <ProcessingPanel meeting={m} summary={r.summary} />
+              <ProcessingPanel meeting={m} summary={r.summary} onRefine={canEdit ? r.refine : undefined} />
             </Paper>
 
             <Paper sx={{ p: 2 }}>
@@ -334,6 +334,11 @@ export default function MeetingLivePage() {
               mode={mode ?? m.transcription_mode}
               onModeChange={setMode}
               onReassign={m.can_edit ? r.reassignSegments : undefined}
+              onEdit={m.can_edit ? r.editSegment : undefined}
+              onRevert={m.can_edit ? r.revertSegment : undefined}
+              stage={
+                r.summary?.refinement?.refined_at ? 'final' : r.segments.length > 0 ? 'draft' : undefined
+              }
             />
           </Paper>
         </Grid>

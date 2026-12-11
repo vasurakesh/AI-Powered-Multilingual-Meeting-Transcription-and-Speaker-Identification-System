@@ -1,11 +1,22 @@
 import { api } from './client'
-import type { TranscriptSegment } from './types'
+import type { RecordingSummary, TranscriptSegment } from './types'
 
 export const transcriptApi = {
   list: (meetingId: string, after?: number) =>
     api
       .get<TranscriptSegment[]>(`/meetings/${meetingId}/transcript/`, { params: after != null ? { after } : {} })
       .then((r) => r.data),
+  /** Correct a segment's text; the automatic text is kept so the edit can be reverted. */
+  edit: (meetingId: string, segmentId: number, fields: { original_text?: string; english_text?: string }) =>
+    api
+      .patch<SegmentEvent>(`/meetings/${meetingId}/transcript/${segmentId}/`, fields)
+      .then((r) => fromEvent({ ...r.data, event: 'transcript.segment' })),
+  revert: (meetingId: string, segmentId: number) =>
+    api
+      .post<SegmentEvent>(`/meetings/${meetingId}/transcript/${segmentId}/revert/`)
+      .then((r) => fromEvent({ ...r.data, event: 'transcript.segment' })),
+  /** Run post-meeting refinement again (manual edits are kept). */
+  refine: (meetingId: string) => api.post<RecordingSummary>(`/meetings/${meetingId}/refine/`).then((r) => r.data),
 }
 
 /** Segment as pushed over the meeting WebSocket. */
@@ -23,6 +34,10 @@ export interface SegmentEvent {
   source: 'live' | 'final'
   is_final: boolean
   is_manually_edited: boolean
+  auto_original_text?: string
+  auto_english_text?: string
+  edited_by_name?: string | null
+  edited_at?: string | null
 }
 
 export function fromEvent(e: SegmentEvent): TranscriptSegment {
@@ -40,6 +55,10 @@ export function fromEvent(e: SegmentEvent): TranscriptSegment {
     source: e.source,
     is_final: e.is_final,
     is_manually_edited: e.is_manually_edited,
+    auto_original_text: e.auto_original_text,
+    auto_english_text: e.auto_english_text,
+    edited_by_name: e.edited_by_name,
+    edited_at: e.edited_at,
   }
 }
 

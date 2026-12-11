@@ -285,6 +285,24 @@ DIARIZATION_CHANGE_THRESHOLD = float(env("DIARIZATION_CHANGE_THRESHOLD", "0.7"))
 DIARIZATION_DUPLICATE_THRESHOLD = float(env("DIARIZATION_DUPLICATE_THRESHOLD", "0.5"))
 # Speaker turns shorter than this are merged into a neighbour; a new speaker needs at least this much speech.
 DIARIZATION_MIN_TURN_SECONDS = float(env("DIARIZATION_MIN_TURN_SECONDS", "1.0"))
+# Post-meeting refinement (Phase 6): after the recording is finalized, reprocess it as a whole.
+# All speech turns of the meeting are clustered together; turns closer than this (cosine distance) are one voice.
+DIARIZATION_RECLUSTER_THRESHOLD = float(env("DIARIZATION_RECLUSTER_THRESHOLD", "0.55"))
+# A speaker found live keeps its number and name if the refined voice is at least this similar.
+DIARIZATION_KEEP_SPEAKER_SIMILARITY = float(env("DIARIZATION_KEEP_SPEAKER_SIMILARITY", "0.3"))
+REFINE_ENABLED = env_bool("REFINE_ENABLED", True)
+# true: transcribe the whole recording again (best result, takes about as long as live transcription).
+# false: keep the live text and only refine speakers and timestamps (fast).
+REFINE_TRANSCRIBE = env_bool("REFINE_TRANSCRIBE", True)
+# Whisper model for the final pass; empty = WHISPER_MODEL. A larger model (e.g. large-v3) is more accurate
+# but must be available offline too (python manage.py download_models --model large-v3).
+REFINE_WHISPER_MODEL = env("REFINE_WHISPER_MODEL", "")
+# Audio processed per task run. Refinement re-queues itself between slices, so live meetings are not held up.
+REFINE_SLICE_SECONDS = float(env("REFINE_SLICE_SECONDS", "300"))
+REFINE_WINDOW_SECONDS = float(env("REFINE_WINDOW_SECONDS", "60"))
+# Remove filler words (um, uh, erm, hmm) from the English text of the final transcript.
+TRANSCRIPT_REMOVE_FILLERS = env_bool("TRANSCRIPT_REMOVE_FILLERS", False)
+
 # Pyannote 4 sends usage metrics to pyannote.ai unless disabled; keep everything local by default.
 os.environ["PYANNOTE_METRICS_ENABLED"] = "1" if env_bool("PYANNOTE_METRICS_ENABLED", False) else "0"
 
@@ -295,6 +313,10 @@ CELERY_TASK_ROUTES = {
 CELERY_BEAT_SCHEDULE = {
     "recover-stalled-finalizations": {
         "task": "recordings.recover_stalled_finalizations",
+        "schedule": 600.0,
+    },
+    "recover-stalled-refinements": {
+        "task": "transcription.recover_stalled_refinements",
         "schedule": 600.0,
     },
 }

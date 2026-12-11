@@ -20,9 +20,10 @@ case "$1" in
   worker)
     case "${CELERY_QUEUES:-default}" in
       *asr*)
-        # Fetch the Whisper and speaker models into the models volume on first start (skipped if already there).
+        # Check the Whisper and speaker models in the models volume (and download missing ones
+        # when HF_HUB_OFFLINE=0). The worker starts either way so recording is never affected.
         if [ "${ASR_ENABLED:-true}" != "false" ]; then
-          python manage.py download_models || echo "Model download failed; transcription will retry when a task runs."
+          python manage.py download_models || echo "AI models are missing (see above): transcription will fail until they are installed."
         fi
         ;;
     esac
