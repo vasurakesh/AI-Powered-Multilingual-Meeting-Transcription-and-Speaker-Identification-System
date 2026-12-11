@@ -148,3 +148,20 @@ describe('mergeSegments', async () => {
     expect(merged.map((s) => s.id)).toEqual([1, 4, 2, 3])
   })
 })
+
+describe('recordingBlocker', async () => {
+  const { recordingBlocker } = await import('./recorder')
+  it('explains that plain http blocks the microphone', () => {
+    expect(recordingBlocker({ isSecureContext: false, hasMediaDevices: false, hasMediaRecorder: true })).toMatch(
+      /HTTPS/,
+    )
+  })
+  it('reports browsers without recording support', () => {
+    expect(recordingBlocker({ isSecureContext: true, hasMediaDevices: true, hasMediaRecorder: false })).toMatch(
+      /cannot record/,
+    )
+  })
+  it('allows recording on secure pages with support', () => {
+    expect(recordingBlocker({ isSecureContext: true, hasMediaDevices: true, hasMediaRecorder: true })).toBeNull()
+  })
+})
