@@ -19,7 +19,6 @@ import {
   DialogContent,
   DialogContentText,
   DialogTitle,
-  Divider,
   FormControlLabel,
   Grid,
   LinearProgress,
@@ -32,7 +31,9 @@ import {
 } from '@mui/material'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import type { AudioStatus } from '../api/types'
+import type { AudioStatus, TranscriptionMode } from '../api/types'
+import { TranscriptView } from '../components/TranscriptView'
+import { languageLabel } from '../lib/languages'
 import { ProcessingChip, RecordingChip } from '../components/StatusChip'
 import { formatDateTime } from '../lib/format'
 import { useMeetingSocket } from '../lib/useMeetingSocket'
@@ -60,6 +61,12 @@ export default function MeetingLivePage() {
   const [consentOpen, setConsentOpen] = useState(false)
   const [consentChecked, setConsentChecked] = useState(false)
   const [confirmStop, setConfirmStop] = useState(false)
+  const [mode, setMode] = useState<TranscriptionMode | null>(null)
+  const lastSegment = r.segments.at(-1)
+  const languageCounts = r.segments.reduce<Record<string, number>>((acc, s) => {
+    acc[s.original_language] = (acc[s.original_language] ?? 0) + 1
+    return acc
+  }, {})
 
   if (r.loadError) {
     return (
@@ -279,17 +286,7 @@ export default function MeetingLivePage() {
         {/* ---------------- Main panel: transcript ---------------- */}
         <Grid size={{ xs: 12, md: 8, lg: 6 }}>
           <Paper sx={{ p: 3, minHeight: 420, display: 'flex', flexDirection: 'column' }}>
-            <Typography variant="h6">Live transcript</Typography>
-            <Divider sx={{ my: 1.5 }} />
-            <Box sx={{ flexGrow: 1, display: 'grid', placeItems: 'center', textAlign: 'center', color: 'text.secondary' }}>
-              <Box>
-                <Typography>Speaker-wise transcription will appear here.</Typography>
-                <Typography variant="body2">
-                  Speech recognition and speaker detection are added in the next phases. Audio recorded now is kept and
-                  can be transcribed later.
-                </Typography>
-              </Box>
-            </Box>
+            <TranscriptView segments={r.segments} mode={mode ?? m.transcription_mode} onModeChange={setMode} />
           </Paper>
         </Grid>
 
@@ -354,10 +351,26 @@ export default function MeetingLivePage() {
 
             <Paper sx={{ p: 2 }}>
               <Typography variant="subtitle2" gutterBottom>
-                Speakers and language
+                Language
               </Typography>
-              <Typography variant="body2" color="text.secondary">
-                Detected speakers, speaking time and language will be shown here once speaker detection is enabled.
+              {lastSegment ? (
+                <Stack spacing={0.5}>
+                  <Typography variant="body2">
+                    Now speaking: <b>{languageLabel(lastSegment.original_language, lastSegment.is_mixed_language)}</b>
+                  </Typography>
+                  {Object.entries(languageCounts).map(([code, n]) => (
+                    <Typography key={code} variant="body2" color="text.secondary">
+                      {languageLabel(code)}: {n} segment{n === 1 ? '' : 's'}
+                    </Typography>
+                  ))}
+                </Stack>
+              ) : (
+                <Typography variant="body2" color="text.secondary">
+                  Detected automatically once people start speaking.
+                </Typography>
+              )}
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
+                Speaker detection is added in the next phase.
               </Typography>
             </Paper>
           </Stack>

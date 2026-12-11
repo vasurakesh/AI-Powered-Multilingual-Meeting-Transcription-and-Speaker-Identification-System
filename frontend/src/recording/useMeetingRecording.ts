@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { errorMessage } from '../api/client'
 import { meetingsApi } from '../api/meetings'
 import { recordingApi } from '../api/recording'
-import type { Meeting, RecordingSummary } from '../api/types'
+import { fromEvent, mergeSegments, transcriptApi, type SegmentEvent } from '../api/transcript'
+import type { Meeting, RecordingSummary, TranscriptSegment } from '../api/types'
 import { chunkStore, requestPersistentStorage } from './chunkStore'
 import { DEFAULT_PROCESSING, listMicrophones, MeetingRecorder, type ProcessingOptions } from './recorder'
 import { backoffDelay, ChunkUploader, type UploaderStatus } from './uploader'
@@ -48,6 +49,8 @@ export function useMeetingRecording(meetingId: string) {
   const [error, setError] = useState<string | null>(null)
   const [warning, setWarning] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [segments, setSegments] = useState<TranscriptSegment[]>([])
+  const segmentsRef = useRef<TranscriptSegment[]>([])
 
   const recorderRef = useRef<MeetingRecorder | null>(null)
   const uploaderRef = useRef<ChunkUploader | null>(null)
@@ -61,6 +64,18 @@ export function useMeetingRecording(meetingId: string) {
   }
 
   // ---- load meeting + status --------------------------------------------
+  const addSegments = useCallback((incoming: TranscriptSegment[]) => {
+    segmentsRef.current = mergeSegments(segmentsRef.current, incoming)
+    setSegments(segmentsRef.current)
+  }, [])
+
+  /** Fetch segments newer than the last one held (after a reconnect, nothing is missed). */
+  const catchUpTranscript = useCallback(async () => {
+    const last = segmentsRef.current.at(-1)
+    const rows = await transcriptApi.list(meetingId, last ? last.start_timestamp - 0.001 : undefined).catch(() => [])
+    addSegments(rows)
+  }, [meetingId, addSegments])
+
   const refresh = useCallback(async () => {
     const [m, s] = await Promise.all([meetingsApi.get(meetingId), recordingApi.status(meetingId)])
     setMeeting(m)
@@ -297,7 +312,12 @@ export function useMeetingRecording(meetingId: string) {
   // ---- live updates from the server ------------------------------------------
   const onServerEvent = useCallback((data: unknown) => {
     const event = data as { event?: string } & Partial<RecordingSummary>
+    if (event.event === 'transcript.segment') {
+      addSegments([fromEvent(data as SegmentEvent)])
+      return
+    }
     if (event.event === 'recording.status') {
+      void catchUpTranscript()
       setSummary(event as RecordingSummary)
       setMeeting((m) =>
         m
@@ -305,6 +325,7 @@ export function useMeetingRecording(meetingId: string) {
               ...m,
               recording_status: event.recording_status ?? m.recording_status,
               audio_status: event.audio_status ?? m.audio_status,
+              processing_status: event.processing_status ?? m.processing_status,
               audio_duration: event.audio_duration ?? m.audio_duration,
               audio_notes: event.audio_notes ?? m.audio_notes,
             }
@@ -316,9 +337,10 @@ export function useMeetingRecording(meetingId: string) {
         s ? { ...s, chunks_received: s.chunks_received + 1, recorded_seconds: Math.max(s.recorded_seconds, chunk.end) } : s,
       )
     }
-  }, [])
+  }, [addSegments, catchUpTranscript])
 
   return {
+    segments,
     meeting,
     summary,
     loadError,

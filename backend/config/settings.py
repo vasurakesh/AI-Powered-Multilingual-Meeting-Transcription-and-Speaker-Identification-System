@@ -64,6 +64,7 @@ INSTALLED_APPS = [
     "apps.accounts",
     "apps.meetings",
     "apps.recordings",
+    "apps.transcription",
 ]
 
 MIDDLEWARE = [
@@ -239,6 +240,29 @@ AUDIO_FINAL_SAMPLE_RATE = env_int("AUDIO_FINAL_SAMPLE_RATE", 48000)
 RECORDING_FINALIZE_GRACE_SECONDS = env_int("RECORDING_FINALIZE_GRACE_SECONDS", 60)
 # Finalize anyway (marking gaps) if chunks are still missing after this long.
 RECORDING_FINALIZE_MAX_WAIT_SECONDS = env_int("RECORDING_FINALIZE_MAX_WAIT_SECONDS", 1800)
+
+# Speech recognition (Phase 3) - Faster-Whisper, fully local
+ASR_ENABLED = env_bool("ASR_ENABLED", True)
+# tiny, base, small, medium, large-v3 (or a local path). medium or large-v3 recommended for Hindi.
+# Note: "turbo"/"large-v3-turbo" cannot translate, so do not use them when Hindi is expected.
+WHISPER_MODEL = env("WHISPER_MODEL", "medium")
+WHISPER_DEVICE = env("WHISPER_DEVICE", AI_DEVICE)
+WHISPER_COMPUTE_TYPE = env("WHISPER_COMPUTE_TYPE", "")  # default: int8 on CPU, float16 on GPU
+WHISPER_CPU_THREADS = env_int("WHISPER_CPU_THREADS", 0)  # 0 = all cores
+WHISPER_BEAM_SIZE = env_int("WHISPER_BEAM_SIZE", 5)
+WHISPER_DOWNLOAD_ROOT = env("WHISPER_DOWNLOAD_ROOT", "")  # default: Hugging Face cache (HF_HOME)
+ASR_LANGUAGES = env_list("ASR_LANGUAGES", "en,hi")
+ASR_MIXED_LANGUAGE_THRESHOLD = float(env("ASR_MIXED_LANGUAGE_THRESHOLD", "0.2"))
+ASR_MIN_WINDOW_SECONDS = float(env("ASR_MIN_WINDOW_SECONDS", "6"))
+ASR_MAX_WINDOW_SECONDS = float(env("ASR_MAX_WINDOW_SECONDS", "28"))
+ASR_MIN_PAUSE_MS = env_int("ASR_MIN_PAUSE_MS", 500)
+# A pause at least this long starts a new utterance (language is detected per utterance).
+ASR_UTTERANCE_PAUSE_MS = env_int("ASR_UTTERANCE_PAUSE_MS", 700)
+ASR_MAX_UTTERANCE_SECONDS = float(env("ASR_MAX_UTTERANCE_SECONDS", "25"))
+
+CELERY_TASK_ROUTES = {
+    "transcription.*": {"queue": "asr"},
+}
 
 CELERY_BEAT_SCHEDULE = {
     "recover-stalled-finalizations": {

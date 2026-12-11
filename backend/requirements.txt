@@ -17,3 +17,6 @@ redis>=5.2,<9
 
 # Database
 psycopg[binary]>=3.2,<4
+
+# Speech recognition (runs locally; models are downloaded once to the model volume)
+faster-whisper>=1.1,<2

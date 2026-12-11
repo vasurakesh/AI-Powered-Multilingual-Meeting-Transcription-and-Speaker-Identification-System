@@ -221,7 +221,7 @@ def test_multiple_takes_are_joined_in_order(client, meeting_id, webm_bytes):
     assert meeting.audio_status == AudioStatus.READY
     assert meeting.audio_duration == pytest.approx(12.0, abs=0.2)
     takes = list(meeting.takes.order_by("index"))
-    assert takes[1].start_offset == pytest.approx(takes[0].duration, abs=0.01)
+    assert takes[1].final_offset == pytest.approx(takes[0].duration, abs=0.01)
 
 
 def test_finalize_waits_for_missing_chunks_then_marks_gaps(settings, client, meeting_id, webm_bytes):

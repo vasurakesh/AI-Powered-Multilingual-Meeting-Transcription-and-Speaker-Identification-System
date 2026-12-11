@@ -82,6 +82,7 @@ export interface RecordingSummary {
   meeting_id: string
   recording_status: RecordingStatus
   audio_status: AudioStatus
+  processing_status: ProcessingStatus
   start_time: string | null
   end_time: string | null
   recorded_seconds: number
@@ -90,4 +91,19 @@ export interface RecordingSummary {
   bytes_received: number
   audio_notes: string
   takes: TakeSummary[]
+}
+
+export interface TranscriptSegment {
+  id: number
+  start_timestamp: number
+  end_timestamp: number
+  original_language: string
+  is_mixed_language: boolean
+  language_probability: number | null
+  original_text: string
+  english_text: string
+  speaker_id: number | null
+  source: 'live' | 'final'
+  is_final: boolean
+  is_manually_edited: boolean
 }

@@ -1,10 +1,16 @@
 # Optional GPU override. Requires an NVIDIA GPU and the NVIDIA Container Toolkit.
-#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
 # Without this file everything runs on CPU, so a GPU is never required to start.
 services:
-  worker:
+  asr-worker:
+    build:
+      context: ./backend
+      args:
+        GPU: "true"
+    image: meetscribe-backend:gpu
     environment:
       AI_DEVICE: cuda
+      WHISPER_DEVICE: cuda
     deploy:
       resources:
         reservations:

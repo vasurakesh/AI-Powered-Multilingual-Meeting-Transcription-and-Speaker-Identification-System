@@ -5,8 +5,8 @@ A self-hosted web application that records long office meetings, separates speak
 and shows a live, chronological, speaker-wise transcript. All AI runs locally
 (Faster-Whisper, Pyannote Audio); no audio or text is sent to cloud services.
 
-> **Status: Phase 2 of 8 (audio recording).** Speech recognition, diarization and the
-> live transcript are built in later phases. See [Roadmap](#roadmap).
+> **Status: Phase 3 of 8 (speech recognition).** Speaker diarization, the full live
+> dashboard and post-meeting refinement are built in later phases. See [Roadmap](#roadmap).
 
 ## Architecture
 
@@ -28,7 +28,8 @@ PostgreSQL     Redis ── channel layer + Celery broker
 |------------|-----------------------------------------------------------------|
 | `frontend` | nginx serving the built React app and reverse-proxying the API  |
 | `backend`  | Django REST API, WebSockets, admin; runs migrations on start    |
-| `worker`   | Celery worker for background and AI processing                  |
+| `worker`   | Celery worker for background jobs (assembling recordings)        |
+| `asr-worker` | Celery worker running Faster-Whisper (one model per container)  |
 | `beat`     | Celery beat (optional, `--profile beat`) for scheduled jobs     |
 | `db`       | PostgreSQL 16                                                   |
 | `redis`    | Redis 7 (Channels layer and Celery broker)                      |
@@ -101,6 +102,49 @@ recordings/<meeting id>/meeting.wav            final recording (all takes)
 ```
 
 Plan about 30 MB per hour for chunks plus 350 MB per hour for the 48 kHz WAV.
+
+## What Phase 3 delivers: speech recognition
+
+- **Faster-Whisper, fully local.** A dedicated `asr-worker` container loads the model once
+  and transcribes audio while the meeting is still being recorded. Nothing is sent to a cloud service.
+- **Live windows cut at pauses.** As chunks arrive, the worker decodes only the new audio,
+  uses voice activity detection to find a pause, and transcribes up to it, so words are not
+  cut in half. A per-take cursor and lock mean no segment is produced twice; a long monologue
+  is cut at 28 s.
+- **Language per utterance.** Speech is split into utterances at pauses of 0.7 s or more, and
+  the language of each is detected among `ASR_LANGUAGES` (English and Hindi by default; add
+  e.g. `mr,ta,bn` later). Restricting the list stops Whisper confusing Hindi with Urdu. When a
+  second allowed language is also likely, the segment is marked **mixed** (Hinglish).
+- **English translation.** English speech is kept as is. Other languages are transcribed in
+  the original script (Devanagari for Hindi) *and* translated to English with Whisper's
+  speech translation, so both transcript modes work:
+  - **English**: English only.
+  - **Original + English**: original speech with the English translation beneath.
+- **Timestamps** for every segment and word, on the meeting timeline (pauses excluded,
+  consistent across takes).
+- **Live transcript panel** on the meeting page: chronological, auto-scrolling unless you
+  scroll up, catches up after a reconnect, with language chips and per-language counts.
+- **Isolation**: a transcription error is recorded on the take and never affects recording.
+
+### Choosing a model
+
+Measured on this project's test clip (71 s of alternating Hindi and English speech from
+Google FLEURS) on a 4-vCPU cloud VM, int8:
+
+| Model | Time to transcribe 71 s | Hindi → English translation |
+|---|---|---|
+| `small` | 38 s (about 2× faster than real time) | Often wrong ("In Kanan Desh, there were a lot of trees") |
+| `medium` (default) | 158 s (about 2× slower than real time) | Good ("As there were no big forests in Kanandesh, wood was very expensive") |
+
+English was transcribed almost word-perfectly by both. On CPU, `medium` falls behind a live
+meeting and catches up afterwards; for real-time Hindi use a GPU (`docker-compose.gpu.yml`)
+or more CPU cores. `large-v3` is more accurate still but needs a GPU for live use. Do **not**
+use `turbo`/`large-v3-turbo`: it was trained without translation. These numbers are from one
+short clip; Phase 8 measures WER and latency properly.
+
+The model is downloaded from Hugging Face into the `models` volume the first time the
+`asr-worker` starts (`python manage.py download_models` does it by hand). For a server with
+no internet access, run it once where there is access, copy the volume, and set `HF_HUB_OFFLINE=1`.
 
 ## Quick start (Docker)
 
@@ -198,7 +242,8 @@ npm run build
 | POST | `/api/meetings/{id}/recording/pause/`, `/resume/` | owner/admin | Pause / resume |
 | POST | `/api/meetings/{id}/recording/stop/` | owner/admin | Stop; body `{"final_sequences": {"1": 41}}` |
 | GET / POST | `/api/meetings/{id}/chunks/` | viewer / owner | List chunks / upload one (multipart: `take`, `sequence`, `start_offset`, `end_offset`, `mime_type`, `file`) |
-| WS | `/ws/meetings/{id}/?token=<access>` | viewer | Live recording events |
+| GET | `/api/meetings/{id}/transcript/?after=<seconds>` | viewer | Transcript segments in time order |
+| WS | `/ws/meetings/{id}/?token=<access>` | viewer | Live recording and `transcript.segment` events |
 | GET | `/api/audit-logs/` | admin | Audit trail |
 | GET | `/api/health/live/`, `/api/health/ready/` | anyone | Liveness / readiness (DB + Redis) |
 | WS | `/ws/ping/?token=<access>` | user | Authenticated WebSocket check |
@@ -227,8 +272,8 @@ Disk: plan roughly 1 GB per 10 hours of 16 kHz mono WAV, plus 5–10 GB for AI m
 ## Roadmap
 
 1. **Project setup**: Docker, React, Django, PostgreSQL, Redis, authentication ✓
-2. **Audio recording**: browser microphone capture, continuous chunked upload, storage ← *this phase*
-3. Speech recognition: Faster-Whisper, English/Hindi, translation, timestamps
+2. **Audio recording**: browser microphone capture, continuous chunked upload, storage ✓
+3. **Speech recognition**: Faster-Whisper, English/Hindi, translation, timestamps ← *this phase*
 4. Speaker diarization: Pyannote, consistent speaker IDs
 5. Live dashboard: WebSocket live transcript, speaker headings
 6. Post-processing: full re-processing and refinement
@@ -238,7 +283,7 @@ Disk: plan roughly 1 GB per 10 hours of 16 kHz mono WAV, plus 5–10 GB for AI m
 ## Repository layout
 
 ```
-backend/            Django project (config/, apps/accounts, apps/meetings, apps/recordings, apps/core)
+backend/            Django project (config/, apps/accounts, apps/meetings, apps/recordings, apps/transcription, apps/core)
 frontend/           React + TypeScript (Vite) app, nginx config
 docker-compose.yml  Full stack (CPU)
 docker-compose.gpu.yml  Optional NVIDIA GPU override
