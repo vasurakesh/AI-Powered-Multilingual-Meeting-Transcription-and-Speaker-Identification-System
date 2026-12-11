@@ -1,6 +1,7 @@
 FROM python:3.12-slim-bookworm
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYANNOTE_METRICS_ENABLED=0 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
@@ -13,6 +14,11 @@ RUN apt-get update \
 RUN groupadd --system app && useradd --system --gid app --home /app app
 
 WORKDIR /app
+# PyTorch for Pyannote: CPU wheels by default (about 1/10 the size of the CUDA build).
+# docker-compose.gpu.yml points TORCH_INDEX at the CUDA wheels instead.
+ARG TORCH_INDEX=https://download.pytorch.org/whl/cpu
+RUN pip install --index-url "$TORCH_INDEX" "torch>=2.8,<3" "torchaudio>=2.8,<3"
+
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 

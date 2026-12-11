@@ -19,6 +19,8 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements*.txt
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      # CPU PyTorch first, so pyannote.audio does not pull the multi-GB CUDA build.
+      - run: pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.8,<3" "torchaudio>=2.8,<3"
       - run: pip install -r requirements-dev.txt
       - run: ruff check .
       - run: python manage.py makemigrations --check --dry-run

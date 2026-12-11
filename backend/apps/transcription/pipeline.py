@@ -6,8 +6,9 @@ activity detection, and transcribes up to that pause, so words are not cut in
 half. The window then advances to the pause. Because the cursor only moves
 forward under a per-take lock, a segment is never produced twice.
 
-Pipeline per window: audio -> VAD -> language detection (English/Hindi/...)
--> transcription -> English translation (non-English only) -> segments.
+Pipeline per window: audio -> VAD -> utterances -> speaker turns (diarization)
+-> language detection (English/Hindi/...) -> transcription -> English translation
+(non-English only) -> speaker matching -> segments.
 """
 
 import logging
@@ -21,6 +22,8 @@ from apps.meetings.models import AudioStatus, Meeting
 from apps.recordings import storage
 from apps.recordings.models import ChunkStatus, RecordingTake
 from apps.recordings.services import broadcast
+from apps.speakers import diarize, embedding
+from apps.speakers import services as speaker_services
 
 from . import engine
 from .audio import SAMPLE_RATE, decode_window
@@ -120,6 +123,11 @@ def transcribe_take(take: RecordingTake) -> int:
         take.save(update_fields=["asr_until", "asr_error"])
         for seg in segments:
             broadcast(meeting, "transcript.segment", serialize_segment(seg))
+        if any(seg.speaker_id for seg in segments):
+            for source, target in speaker_services.merge_duplicates(meeting):
+                speaker_services.broadcast_speakers(meeting, merged={"source": source, "target": target})
+            speaker_services.refresh_stats(meeting)
+            speaker_services.broadcast_speakers(meeting)
     return created
 
 
@@ -155,7 +163,58 @@ def split_utterances(audio: np.ndarray) -> list[Utterance]:
 DEFAULT_PROMPTS = {"hi": "नमस्ते, आज की बैठक शुरू करते हैं।"}
 
 
+@dataclass
+class Heard:
+    """Recognised speech for one speaker turn, before it is saved."""
+
+    start: float  # meeting timeline
+    end: float
+    language: engine.LanguageGuess
+    text: str
+    english: str
+    words: list
+    avg_logprob: float
+    no_speech_prob: float
+    voice: int | None  # local voice label from diarization
+
+
+def _speaker_turns(clip: np.ndarray):
+    """Speaker turns inside an utterance. Diarization problems must not stop transcription."""
+    duration = len(clip) / SAMPLE_RATE
+    if not settings.DIARIZATION_ENABLED:
+        return [diarize.Turn(0.0, duration, 0)], None
+    try:
+        return diarize.find_turns(
+            clip,
+            embedding.embed,
+            change_threshold=settings.DIARIZATION_CHANGE_THRESHOLD,
+            min_turn_seconds=settings.DIARIZATION_MIN_TURN_SECONDS,
+        )
+    except Exception:
+        logger.exception("Speaker diarization failed; continuing without speaker labels")
+        return [diarize.Turn(0.0, duration, 0)], None
+
+
+def _recognize_clip(clip, prompts, previous_language) -> tuple[engine.LanguageGuess, list] | None:
+    guess = engine.detect_language(clip)
+    # Very short clips give unreliable detection: keep the previous language unless sure.
+    if previous_language and len(clip) / SAMPLE_RATE < 2.0 and guess.probability < 0.8:
+        guess = engine.LanguageGuess(previous_language, guess.probability, guess.mixed, guess.probabilities)
+    results = [
+        r
+        for r in engine.transcribe(
+            clip, guess.code, initial_prompt=prompts.get(guess.code) or DEFAULT_PROMPTS.get(guess.code)
+        )
+        if not (r.no_speech_prob > 0.6 and r.avg_logprob < -1.0)  # likely a hallucination on noise
+    ]
+    return (guess, results) if results else None
+
+
 def _recognize(meeting, take, audio: np.ndarray, start: float, prompts: dict[str, str]) -> list[TranscriptSegment]:
+    """
+    Per utterance: split into speaker turns, recognise each turn (language detection,
+    transcription, translation), then link the turns' voices to the meeting's speakers.
+    """
     timeline = take.start_offset + start
     saved = []
     previous_language = (
@@ -168,44 +227,63 @@ def _recognize(meeting, take, audio: np.ndarray, start: float, prompts: dict[str
         clip = audio[int(utt.start * SAMPLE_RATE) : int(utt.end * SAMPLE_RATE) + 1]
         if len(clip) < 0.3 * SAMPLE_RATE:
             continue
-        guess = engine.detect_language(clip)
-        # Very short clips give unreliable detection: keep the previous language unless sure.
-        if previous_language and utt.end - utt.start < 2.0 and guess.probability < 0.8:
-            guess = engine.LanguageGuess(previous_language, guess.probability, guess.mixed, guess.probabilities)
-        results = [
-            r
-            for r in engine.transcribe(
-                clip, guess.code, initial_prompt=prompts.get(guess.code) or DEFAULT_PROMPTS.get(guess.code)
+        turns, voices = _speaker_turns(clip)
+        heard: list[Heard] = []
+        for turn in turns:
+            piece = clip[int(turn.start * SAMPLE_RATE) : int(turn.end * SAMPLE_RATE) + 1]
+            if len(piece) < 0.3 * SAMPLE_RATE:
+                continue
+            recognized = _recognize_clip(piece, prompts, previous_language)
+            if recognized is None:
+                continue
+            guess, results = recognized
+            text = " ".join(r.text for r in results).strip()
+            english = text if guess.code == "en" else engine.translate_to_english(piece, guess.code)
+            offset = timeline + utt.start + turn.start
+            heard.append(
+                Heard(
+                    start=offset + results[0].start,
+                    end=offset + max(results[-1].end, results[0].start),
+                    language=guess,
+                    text=text,
+                    english=english,
+                    words=[
+                        [round(offset + w[0], 2), round(offset + w[1], 2), w[2], w[3]] for r in results for w in r.words
+                    ],
+                    avg_logprob=sum(r.avg_logprob for r in results) / len(results),
+                    no_speech_prob=max(r.no_speech_prob for r in results),
+                    voice=turn.label if voices is not None else None,
+                )
             )
-            if not (r.no_speech_prob > 0.6 and r.avg_logprob < -1.0)  # likely a hallucination on noise
-        ]
-        if not results:
-            continue
-        text = " ".join(r.text for r in results).strip()
-        english = text if guess.code == "en" else engine.translate_to_english(clip, guess.code)
-        offset = timeline + utt.start
-        words = [[round(offset + w[0], 2), round(offset + w[1], 2), w[2], w[3]] for r in results for w in r.words]
-        seg_start = offset + results[0].start
-        seg_end = offset + max(results[-1].end, results[0].start)
-        saved.append(
-            TranscriptSegment.objects.create(
-                meeting=meeting,
-                take=take,
-                start_timestamp=round(seg_start, 3),
-                end_timestamp=round(seg_end, 3),
-                original_language=guess.code,
-                is_mixed_language=guess.mixed,
-                language_probability=round(guess.probability, 4),
-                original_text=text,
-                english_text=english,
-                words=words,
-                avg_logprob=sum(r.avg_logprob for r in results) / len(results),
-                no_speech_prob=max(r.no_speech_prob for r in results),
-                source=SegmentSource.LIVE,
+            previous_language = guess.code
+            prompts[guess.code] = text[-200:]
+        # Only voices that said something become (or update) speakers, so noise does not create people.
+        speakers = {}
+        if voices is not None:
+            spoken = {h.voice for h in heard}
+            try:
+                speakers, _ = speaker_services.assign_speakers(meeting, [v for v in voices if v.label in spoken])
+            except Exception:
+                logger.exception("Speaker assignment failed; segments saved without speaker")
+        for h in heard:
+            saved.append(
+                TranscriptSegment.objects.create(
+                    meeting=meeting,
+                    take=take,
+                    speaker=speakers.get(h.voice),
+                    start_timestamp=round(h.start, 3),
+                    end_timestamp=round(h.end, 3),
+                    original_language=h.language.code,
+                    is_mixed_language=h.language.mixed,
+                    language_probability=round(h.language.probability, 4),
+                    original_text=h.text,
+                    english_text=h.english,
+                    words=h.words,
+                    avg_logprob=h.avg_logprob,
+                    no_speech_prob=h.no_speech_prob,
+                    source=SegmentSource.LIVE,
+                )
             )
-        )
-        previous_language = guess.code
-        prompts[guess.code] = text[-200:]
     return saved
 
 
@@ -219,6 +297,7 @@ def serialize_segment(seg: TranscriptSegment) -> dict:
         "original_text": seg.original_text,
         "english_text": seg.english_text,
         "speaker_id": seg.speaker_id,
+        "speaker_is_manual": seg.speaker_is_manual,
         "source": seg.source,
         "is_final": seg.is_final,
         "is_manually_edited": seg.is_manually_edited,

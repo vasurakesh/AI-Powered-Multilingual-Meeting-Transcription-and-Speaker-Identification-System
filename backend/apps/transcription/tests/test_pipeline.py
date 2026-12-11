@@ -242,3 +242,42 @@ def test_task_does_not_requeue_while_waiting_for_a_pause(take, monkeypatch):
     arrive(take, 20)
     assert tasks.transcribe_take_task(take.pk) == "0 segment(s)"
     assert queued == []
+
+
+def loudness_embed(clips):
+    """Fake voices: the loud tone is one person, the quiet tone another."""
+    vectors = [[1.0, 0.05] if np.abs(c).max() > 0.05 else [0.05, 1.0] for c in clips]
+    v = np.array(vectors, dtype=np.float32)
+    return v / np.linalg.norm(v, axis=1, keepdims=True)
+
+
+def test_segments_get_consistent_speakers(take, settings, monkeypatch):
+    from apps.speakers import embedding
+    from apps.speakers.models import Speaker
+
+    settings.DIARIZATION_ENABLED = True
+    monkeypatch.setattr(embedding, "embed", loudness_embed)
+    for until in (10, 20, 30):
+        arrive(take, until)
+        pipeline.transcribe_take(take)
+    finish(take)
+    pipeline.transcribe_take(take)
+    segs = TranscriptSegment.objects.filter(meeting=take.meeting).order_by("start_timestamp")
+    assert [s.speaker.speaker_code for s in segs] == [1, 2, 1, 2]
+    speakers = Speaker.objects.filter(meeting=take.meeting).order_by("speaker_code")
+    assert [s.segment_count for s in speakers] == [2, 2]
+    assert speakers[0].total_speaking_duration == pytest.approx(11.6, abs=0.5)
+
+
+def test_diarization_failure_keeps_transcribing(take, settings, monkeypatch):
+    from apps.speakers import embedding
+
+    def boom(clips):
+        raise RuntimeError("embedding model missing")
+
+    settings.DIARIZATION_ENABLED = True
+    monkeypatch.setattr(embedding, "embed", boom)
+    finish(take)
+    pipeline.transcribe_take(take)
+    segs = list(TranscriptSegment.objects.filter(meeting=take.meeting))
+    assert len(segs) == 4 and all(s.speaker is None for s in segs)
