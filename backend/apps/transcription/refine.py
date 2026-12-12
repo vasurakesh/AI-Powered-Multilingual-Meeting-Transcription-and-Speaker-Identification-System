@@ -91,7 +91,7 @@ def start_refinement(meeting: Meeting) -> bool:
         if not started:
             return False
         RefinedTurn.objects.filter(meeting=meeting).delete()
-        RecordingTake.objects.filter(meeting=meeting).update(refine_until=0)
+        RecordingTake.objects.filter(meeting=meeting).update(refine_until=0, asr_error="")
 
         def queue():
             from .tasks import refine_meeting_task

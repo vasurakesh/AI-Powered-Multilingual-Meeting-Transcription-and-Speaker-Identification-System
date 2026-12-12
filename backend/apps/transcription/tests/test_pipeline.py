@@ -12,6 +12,7 @@ import pytest
 from apps.meetings.models import AudioStatus, Meeting, ProcessingStatus, RecordingStatus
 from apps.recordings import storage
 from apps.recordings.models import AudioChunk, ChunkStatus, RecordingTake
+from apps.recordings.services import recording_summary
 from apps.transcription import engine, pipeline
 from apps.transcription.audio import SAMPLE_RATE, decode_window
 from apps.transcription.models import TranscriptSegment
@@ -206,6 +207,7 @@ def test_engine_failure_does_not_touch_recording(take, monkeypatch):
     take.refresh_from_db()
     meeting = Meeting.objects.get(pk=take.meeting_id)
     assert "model crashed" in take.asr_error
+    assert "model crashed" in recording_summary(meeting)["transcription_error"]
     assert meeting.recording_status == RecordingStatus.RECORDING
     assert meeting.audio_status == AudioStatus.RECEIVING
     assert take.asr_lock_until is None

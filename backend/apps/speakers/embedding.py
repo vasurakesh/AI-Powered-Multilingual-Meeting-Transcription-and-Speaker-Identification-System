@@ -12,6 +12,7 @@ import threading
 import numpy as np
 from django.conf import settings
 
+from apps.transcription import model_check
 from apps.transcription.audio import SAMPLE_RATE
 
 logger = logging.getLogger(__name__)
@@ -34,7 +35,14 @@ def get_model():
                     logger.warning("DIARIZATION_DEVICE=cuda but no GPU is visible; using CPU")
                     device = "cpu"
                 logger.info("Loading speaker embedding model %s on %s", settings.DIARIZATION_EMBEDDING_MODEL, device)
-                model = Model.from_pretrained(settings.DIARIZATION_EMBEDDING_MODEL)
+                try:
+                    model = Model.from_pretrained(settings.DIARIZATION_EMBEDDING_MODEL)
+                except Exception as exc:
+                    if model_check.is_missing_model_error(exc):
+                        raise model_check.ModelNotInstalled(
+                            model_check.missing_embedding_message(settings.DIARIZATION_EMBEDDING_MODEL)
+                        ) from exc
+                    raise
                 if model is None:
                     raise RuntimeError(f"Could not load {settings.DIARIZATION_EMBEDDING_MODEL}")
                 _device = torch.device(device)

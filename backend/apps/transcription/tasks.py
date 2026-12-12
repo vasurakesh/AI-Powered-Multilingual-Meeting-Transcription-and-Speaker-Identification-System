@@ -53,7 +53,7 @@ def transcribe_take_task(take_id: int) -> str:
         created = transcribe_take(take)
     except Exception as exc:  # transcription problems must never affect recording
         logger.exception("Transcription of %s failed", take)
-        RecordingTake.objects.filter(pk=take_id).update(asr_error=str(exc)[:2000])
+        RecordingTake.objects.filter(pk=take_id).update(asr_error=(str(exc) or exc.__class__.__name__)[:2000])
         _release(take_id)
         _update_meeting_status(meeting.pk, failed=True)
         return "failed"

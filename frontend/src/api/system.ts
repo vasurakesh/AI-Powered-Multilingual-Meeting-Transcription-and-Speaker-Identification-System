@@ -26,6 +26,7 @@ export interface SystemOverview {
   speakers: { enabled: boolean; embedding_model: string; default_max_speakers: number }
   refinement: { enabled: boolean; retranscribe: boolean; remove_fillers: boolean }
   retention: { recordings_days: number; meetings_days: number; downloads_days: number; download_link_seconds: number }
+  models: { use: string; name: string; installed: boolean }[]
   storage: Record<'recordings' | 'exports' | 'models', DiskInfo | null>
 }
 

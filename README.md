@@ -486,6 +486,27 @@ To upgrade, build a new bundle and run `./install.sh /opt/meetscribe` again: it 
 new version. If a model is missing, the AI worker's log says which one
 (`docker compose logs asr-worker`); recording keeps working regardless.
 
+### If a meeting shows "Audio processing failed"
+
+The recording is always kept; only the transcript is missing. The meeting page shows the
+reason under the error, and the **System** page (admins) shows whether each AI model is
+installed.
+
+- **"The Whisper model '…' is not installed on this server"**: the server is offline and the
+  model named in `WHISPER_MODEL` or `REFINE_WHISPER_MODEL` is not in the models volume.
+  Either set those to a model the bundle contains (the bundle holds the `WHISPER_MODEL`,
+  `REFINE_WHISPER_MODEL` and `EXTRA_WHISPER_MODELS` it was built with, `medium` by default), or build a bundle with that model and run
+  `scripts/offline-install.sh` again. Check with
+  `docker compose exec asr-worker python manage.py download_models`, which lists missing
+  models without going online.
+- **Anything else**: look at the speech worker's log,
+  `docker compose logs --tail 200 asr-worker`, and for recording problems
+  `docker compose logs --tail 200 worker backend`. The `asr-worker` also lists missing
+  models with `MODEL MISSING` when it starts.
+
+After fixing the cause, restart the worker (`docker compose restart asr-worker`) and press
+**Retry** on the meeting page. That transcribes the whole recording again.
+
 ### GPU mode
 
 CPU is the default, and the application never requires a GPU to start. On a host with
