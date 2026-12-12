@@ -100,6 +100,7 @@ export interface RecordingSummary {
   bytes_received: number
   audio_notes: string
   transcription: TranscriptionProgress
+  transcription_error?: string
   refinement?: RefinementState
   takes: TakeSummary[]
 }

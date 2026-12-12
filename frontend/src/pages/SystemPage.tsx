@@ -51,6 +51,17 @@ export default function SystemPage() {
       </Box>
       {error && <Alert severity="error">{error}</Alert>}
       {!data && !error && <LinearProgress />}
+      {data && data.models.some((m) => !m.installed) && (
+        <Alert severity="error">
+          {data.models
+            .filter((m) => !m.installed)
+            .map((m) => `${m.name} (${m.use.toLowerCase()})`)
+            .join(', ')}{' '}
+          {data.models.filter((m) => !m.installed).length > 1 ? 'are' : 'is'} not installed, so meetings cannot be
+          transcribed. Copy the models from the offline bundle (scripts/offline-install.sh), then restart the asr-worker
+          container.
+        </Alert>
+      )}
       {data && (
         <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 2 }}>
           <Section
@@ -82,6 +93,14 @@ export default function SystemPage() {
               ['Languages', data.speech.languages.map((l) => LANGUAGE_NAMES[l] ?? l).join(', ')],
               ['Offline mode', ok(data.speech.offline, 'On', 'Off')],
             ]}
+          />
+          <Section
+            title="AI models"
+            rows={
+              data.models.length
+                ? data.models.map((m) => [`${m.use}: ${m.name}`, ok(m.installed, 'Installed', 'Missing')])
+                : [['Models', 'Speech recognition is off']]
+            }
           />
           <Section
             title="Speakers and refinement"

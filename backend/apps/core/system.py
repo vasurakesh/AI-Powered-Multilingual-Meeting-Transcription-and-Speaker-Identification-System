@@ -54,6 +54,16 @@ def _waiting_tasks() -> dict[str, int] | None:
         return None
 
 
+def _models() -> list[dict]:
+    from apps.transcription import model_check
+
+    try:
+        return model_check.status()
+    except Exception as exc:  # the page must load even if the check itself breaks
+        logger.warning("Model check failed: %s", exc)
+        return []
+
+
 def overview() -> dict:
     db_ok, _ = check_database()
     redis_ok, _ = check_redis()
@@ -89,6 +99,7 @@ def overview() -> dict:
             "downloads_days": settings.RETENTION_EXPORT_DAYS,
             "download_link_seconds": settings.EXPORT_LINK_SECONDS,
         },
+        "models": _models(),
         "storage": {
             "recordings": _disk(Path(settings.RECORDINGS_ROOT)),
             "exports": _disk(Path(settings.EXPORTS_ROOT)),

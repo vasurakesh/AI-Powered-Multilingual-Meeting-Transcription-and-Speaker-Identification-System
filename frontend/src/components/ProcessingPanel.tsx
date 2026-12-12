@@ -38,22 +38,31 @@ export function ProcessingPanel({ meeting, summary, onRefine }: Props) {
       </>
     )
   } else if (meeting.processing_status === 'failed') {
+    const reason = refinement?.error || summary?.transcription_error
     detail = (
-      <Alert
-        severity="error"
-        sx={{ py: 0 }}
-        action={
-          canRefine && refinement?.error ? (
-            <Button color="inherit" size="small" onClick={onRefine}>
-              Retry
-            </Button>
-          ) : undefined
-        }
-      >
-        {refinement?.error
-          ? `Refining the transcript failed (${refinement.error}). The live transcript is kept.`
-          : 'Speech processing hit an error. The recording itself is safe.'}
-      </Alert>
+      <>
+        <Alert severity="error" icon={false} sx={{ py: 0.5 }}>
+          {refinement?.error
+            ? 'Refining the transcript failed. The live transcript is kept.'
+            : 'Speech processing hit an error. The recording itself is safe.'}
+        </Alert>
+        {reason && (
+          <Typography
+            variant="caption"
+            color="text.secondary"
+            component="div"
+            sx={{ wordBreak: 'break-word' }}
+            data-testid="processing-error"
+          >
+            {reason}
+          </Typography>
+        )}
+        {canRefine && (
+          <Button size="small" variant="outlined" color="error" onClick={onRefine} sx={{ alignSelf: 'flex-start' }}>
+            Retry
+          </Button>
+        )}
+      </>
     )
   } else if (meeting.processing_status === 'completed') {
     detail = refinement?.refined_at ? (

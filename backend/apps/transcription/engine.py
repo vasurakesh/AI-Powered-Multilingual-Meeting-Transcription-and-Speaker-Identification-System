@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from django.conf import settings
 
+from . import model_check
 from .audio import SAMPLE_RATE
 
 logger = logging.getLogger(__name__)
@@ -41,13 +42,18 @@ def get_model():
                 device = settings.WHISPER_DEVICE
                 compute = settings.WHISPER_COMPUTE_TYPE or ("float16" if device == "cuda" else "int8")
                 logger.info("Loading Whisper model %s on %s (%s)", name, device, compute)
-                _model = WhisperModel(
-                    name,
-                    device=device,
-                    compute_type=compute,
-                    cpu_threads=settings.WHISPER_CPU_THREADS,
-                    download_root=settings.WHISPER_DOWNLOAD_ROOT or None,
-                )
+                try:
+                    _model = WhisperModel(
+                        name,
+                        device=device,
+                        compute_type=compute,
+                        cpu_threads=settings.WHISPER_CPU_THREADS,
+                        download_root=settings.WHISPER_DOWNLOAD_ROOT or None,
+                    )
+                except Exception as exc:
+                    if model_check.is_missing_model_error(exc):
+                        raise model_check.ModelNotInstalled(model_check.missing_whisper_message(name)) from exc
+                    raise
                 _model_name = name
     return _model
 

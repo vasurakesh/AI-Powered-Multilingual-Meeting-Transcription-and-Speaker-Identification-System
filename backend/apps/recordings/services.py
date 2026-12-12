@@ -90,6 +90,7 @@ def recording_summary(meeting: Meeting) -> dict:
         "bytes_received": agg["bytes"] or 0,
         "audio_notes": meeting.audio_notes,
         "transcription": transcription_progress(meeting),
+        "transcription_error": next((t.asr_error for t in takes if t.asr_error), ""),
         "refinement": {
             "progress": meeting.refine_progress,
             "refined_at": meeting.refined_at.isoformat() if meeting.refined_at else None,
