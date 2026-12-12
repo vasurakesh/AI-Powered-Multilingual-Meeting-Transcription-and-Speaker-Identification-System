@@ -67,6 +67,8 @@ INSTALLED_APPS = [
     "apps.transcription",
     "apps.speakers",
     "apps.exports",
+    "apps.analytics",
+    "apps.evaluation",
 ]
 
 MIDDLEWARE = [
@@ -234,6 +236,13 @@ RECORDINGS_ROOT = Path(env("RECORDINGS_ROOT", str(MEDIA_ROOT / "recordings")))
 EXPORTS_ROOT = Path(env("EXPORTS_ROOT", str(MEDIA_ROOT / "exports")))
 # Download links for recordings and transcripts are signed and expire after this many seconds.
 EXPORT_LINK_SECONDS = env_int("EXPORT_LINK_SECONDS", 300)
+
+# Retention policy, applied daily by Celery Beat (0 = keep forever).
+RETENTION_AUDIO_DAYS = env_int("RETENTION_AUDIO_DAYS", 0)  # recordings; transcripts stay
+RETENTION_MEETING_DAYS = env_int("RETENTION_MEETING_DAYS", 0)  # whole meetings, transcripts included
+RETENTION_EXPORT_DAYS = env_int("RETENTION_EXPORT_DAYS", 7)  # generated downloads (rebuilt on request)
+# Keep each uploaded 5 s chunk file after the recording is finalized (they duplicate the take streams).
+KEEP_CHUNK_FILES = env_bool("KEEP_CHUNK_FILES", False)
 MODELS_ROOT = Path(env("MODELS_ROOT", str(BASE_DIR / "models")))
 
 # ---------------------------------------------------------------------------
@@ -321,6 +330,10 @@ CELERY_BEAT_SCHEDULE = {
     "recover-stalled-refinements": {
         "task": "transcription.recover_stalled_refinements",
         "schedule": 600.0,
+    },
+    "apply-retention": {
+        "task": "recordings.apply_retention",
+        "schedule": 6 * 3600.0,
     },
 }
 

@@ -53,6 +53,7 @@ const AUDIO_LABEL: Record<AudioStatus, string> = {
   ready: 'Recording saved',
   incomplete: 'Recording saved with gaps',
   failed: 'Saving the recording failed',
+  deleted: 'Recording deleted (retention policy)',
 }
 
 function formatBytes(bytes: number) {

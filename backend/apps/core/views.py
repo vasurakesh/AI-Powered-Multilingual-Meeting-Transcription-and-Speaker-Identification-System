@@ -4,6 +4,7 @@ from rest_framework.views import APIView
 
 from apps.accounts.permissions import IsAdminRole
 
+from . import system
 from .health import check_database, check_redis
 from .models import AuditLog
 from .serializers import AuditLogSerializer
@@ -48,3 +49,12 @@ class AuditLogListView(generics.ListAPIView):
         if user:
             qs = qs.filter(username=user)
         return qs
+
+
+class SystemOverviewView(APIView):
+    """GET /api/system/ (administrators): effective configuration, workers and disk space."""
+
+    permission_classes = [IsAdminRole]
+
+    def get(self, request):
+        return Response(system.overview())

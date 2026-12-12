@@ -1,10 +1,12 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { RequireAuth } from './auth/RequireAuth'
 import { AppLayout } from './layout/AppLayout'
+import AnalyticsPage from './pages/AnalyticsPage'
 import DashboardPage from './pages/DashboardPage'
 import LoginPage from './pages/LoginPage'
 import MeetingLivePage from './pages/MeetingLivePage'
 import MeetingsPage from './pages/MeetingsPage'
+import SystemPage from './pages/SystemPage'
 import NotFoundPage from './pages/NotFoundPage'
 import ProfilePage from './pages/ProfilePage'
 import UsersPage from './pages/UsersPage'
@@ -22,6 +24,7 @@ export default function App() {
       >
         <Route index element={<DashboardPage />} />
         <Route path="meetings" element={<MeetingsPage />} />
+        <Route path="analytics" element={<AnalyticsPage />} />
         <Route path="meetings/:meetingId" element={<MeetingLivePage />} />
         <Route path="profile" element={<ProfilePage />} />
         <Route
@@ -29,6 +32,14 @@ export default function App() {
           element={
             <RequireAuth adminOnly>
               <UsersPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="system"
+          element={
+            <RequireAuth adminOnly>
+              <SystemPage />
             </RequireAuth>
           }
         />

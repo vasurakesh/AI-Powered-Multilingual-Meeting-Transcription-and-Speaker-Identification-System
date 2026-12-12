@@ -51,3 +51,11 @@ def recover_stalled_finalizations() -> int:
     if stalled:
         logger.info("Re-queued finalization for %d meeting(s)", len(stalled))
     return len(stalled)
+
+
+@shared_task(name="recordings.apply_retention")
+def apply_retention_task() -> dict:
+    """Daily: delete recordings, meetings and downloads past their retention period."""
+    from .retention import apply_retention
+
+    return apply_retention()

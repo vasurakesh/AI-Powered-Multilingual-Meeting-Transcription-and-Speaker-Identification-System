@@ -1,3 +1,6 @@
+import re
+
+from django.db.models import Exists, OuterRef, Q
 from django.utils.dateparse import parse_date
 from rest_framework import viewsets
 from rest_framework.permissions import IsAuthenticated
@@ -13,7 +16,9 @@ class MeetingViewSet(viewsets.ModelViewSet):
     """
     CRUD for meetings, looked up by the public `meeting_id` UUID.
     Users see meetings they own or that are shared with them; administrators see all.
-    Query params: `search` (title), `date_from`, `date_to` (YYYY-MM-DD), `status`.
+    Query params: `search` (title), `date_from`, `date_to` (YYYY-MM-DD), `status`,
+    `transcript` (words said in the meeting, original or English) and `speaker`
+    (a speaker's name, or "Person 3").
     """
 
     serializer_class = MeetingSerializer
@@ -31,7 +36,26 @@ class MeetingViewSet(viewsets.ModelViewSet):
             qs = qs.filter(meeting_date__date__lte=date_to)
         if status := params.get("status"):
             qs = qs.filter(recording_status=status)
+        if text := (params.get("transcript") or "").strip():
+            from apps.transcription.models import TranscriptSegment
+
+            said = TranscriptSegment.objects.filter(meeting=OuterRef("pk")).filter(
+                Q(original_text__icontains=text) | Q(english_text__icontains=text)
+            )
+            qs = qs.filter(Exists(said))
+        if speaker := (params.get("speaker") or "").strip():
+            from apps.speakers.models import Speaker
+
+            match = Q(speaker_name__icontains=speaker)
+            if numbered := re.fullmatch(r"(?:person|speaker)?\s*(\d{1,3})", speaker, re.IGNORECASE):
+                match |= Q(speaker_code=int(numbered.group(1)))
+            qs = qs.filter(Exists(Speaker.objects.filter(match, meeting=OuterRef("pk"))))
         return qs
+
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        context["transcript_query"] = (self.request.query_params.get("transcript") or "").strip()
+        return context
 
     def perform_create(self, serializer):
         meeting = serializer.save(created_by=self.request.user)

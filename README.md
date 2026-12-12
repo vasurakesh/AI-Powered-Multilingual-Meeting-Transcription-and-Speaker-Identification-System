@@ -33,7 +33,8 @@ PostgreSQL     Redis ── channel layer + Celery broker
 | `backend`  | Django REST API, WebSockets, admin; runs migrations on start    |
 | `worker`   | Celery worker for background jobs (assembling recordings)        |
 | `asr-worker` | Celery worker running Faster-Whisper (one model per container)  |
-| `beat`     | Celery beat (optional, `--profile beat`) for scheduled jobs     |
+| `beat`     | Celery beat: recovery of interrupted work, retention policy     |
+| `db-backup` | Database backup to `./backups` every 24 h (kept 14 days)       |
 | `db`       | PostgreSQL 16                                                   |
 | `redis`    | Redis 7 (Channels layer and Celery broker)                      |
 
@@ -143,7 +144,7 @@ English was transcribed almost word-perfectly by both. On CPU, `medium` falls be
 meeting and catches up afterwards; for real-time Hindi use a GPU (`docker-compose.gpu.yml`)
 or more CPU cores. `large-v3` is more accurate still but needs a GPU for live use. Do **not**
 use `turbo`/`large-v3-turbo`: it was trained without translation. These numbers are from one
-short clip; Phase 8 measures WER and latency properly.
+short clip; see [docs/TESTING.md](docs/TESTING.md) for WER and latency measured in Phase 8.
 
 The model is downloaded from Hugging Face into the `models` volume the first time the
 `asr-worker` starts (`python manage.py download_models` does it by hand). For a server with
@@ -312,7 +313,8 @@ Speaker re-clustering on the Phase 4 evaluation set (speakers found, then diariz
 On the far-field recording, refinement removes most of the extra "people" the live pass
 created, at the cost of slightly more confusion between the two most similar voices.
 Most of the remaining error there is speech missed or falsely detected by voice-activity
-detection, not speaker confusion; Phase 8 will look at that.
+detection, not speaker confusion; Phase 8 measured it further (see
+[docs/TESTING.md](docs/TESTING.md#optimisations-made-from-these-results)).
 
 ## What Phase 7 delivers: downloads and export
 
@@ -356,6 +358,69 @@ Checked in a real browser on a 64 s, 4-speaker English/Hindi meeting: all eight 
 downloaded from the meeting page; the PDF and DOCX open with correct Hindi, and the WAV
 (64.1 s), MP3 (64.2 s) and WebM play.
 
+## What Phase 8 delivers: testing, search, analytics and operations
+
+**Measured results.** [docs/TESTING.md](docs/TESTING.md) records how the application was
+tested and what was actually measured on a 4-vCPU machine with no GPU, running offline:
+English, Hindi and mixed meetings, 2, 5 and 10 speakers, overlapping speech, a real
+far-field meeting, a 92-minute meeting and several meetings at once. In short:
+
+| | Measured |
+|---|---|
+| English word error rate (final transcript) | 1.8–2.4% (4.4% on the 92-minute meeting) |
+| Hindi word error rate / character error rate (final) | 21% / 8% |
+| Hindi to English translation (chrF, final) | 48.7 |
+| Language detected correctly (English / Hindi) | 100% of speech |
+| Speakers found (2, 5 and 10 people) | all of them |
+| Speaker error rate, DER (clean audio, final) | 4–8% |
+| Sentence start time | median 0.1–0.3 s from the true start |
+| Live transcript delay on CPU | about 5–20 s behind the speaker (one meeting at a time) |
+| Final transcript on CPU | about 0.8 × the meeting length for English, 1.6–2.1 × for Hindi |
+
+These are results on public test recordings, not guarantees. Run the same tools on your own
+hardware and recordings before relying on them.
+
+**Evaluation tools** (`apps/evaluation`, all offline):
+
+- `python manage.py replay_meeting meeting.json` plays a recording into the running
+  application exactly as a browser would (WebM chunks every 5 s, in real time or faster),
+  waits for the live and final transcripts and scores them against a reference.
+  `--parallel N` replays N meetings at once.
+- `python manage.py score_report` re-scores a saved report.
+- `scripts/eval/build_test_meetings.py` builds the test meetings from public datasets (run
+  it on a PC with internet access and copy the output over).
+
+**Optimisation.** Sentence times now come from the voice-activity boundaries rather than
+Whisper's rounded timestamps, which lowered the speaker error rate (DER) on the 5-speaker
+meeting from 9.8% to 7.8%. A gain boost for quiet far-field microphones was measured and
+dropped, because it confused speakers more than it helped (details in TESTING.md).
+
+**Search.** The meeting list has two new filters: **Words said in the meeting** searches every
+transcript (original and English text) and shows the matching line with its time and
+speaker, and **Speaker** finds meetings by a speaker's name or number (`Person 3`). On
+PostgreSQL the transcript search uses a trigram index, so it stays fast with many meetings.
+
+**Analytics page.** Totals (meetings, recorded hours, speakers, speaking turns), meetings
+and hours per month, a table of recent meetings, and for any meeting each speaker's
+speaking time, share, number of turns and longest turn.
+
+**System page** (admins). Health of the database, Redis and each Celery worker, waiting
+jobs per queue, the speech, speaker and refinement settings in use, retention settings and
+disk use for recordings, exports and models.
+
+**Retention and clean-up.** A scheduled job (every 6 hours, in the `beat` container, which
+now always runs) applies `RETENTION_AUDIO_DAYS` (delete recordings but keep transcripts),
+`RETENTION_MEETING_DAYS` (delete whole meetings) and `RETENTION_EXPORT_DAYS` (default 7).
+`0` keeps forever, which is the default for meetings and audio. Every deletion is written to
+the audit log. Deleting a meeting now also deletes its files, and the 5-second upload chunks
+are removed once a recording is finalised (set `KEEP_CHUNK_FILES=true` to keep them).
+
+**Backups.** The `db-backup` container dumps the database to `./backups` every
+`BACKUP_INTERVAL_HOURS` (default 24) and keeps `BACKUP_KEEP_DAYS` (default 14).
+`scripts/restore-db.sh <file>` restores a dump (it asks you to type `RESTORE` first), and
+`scripts/backup-files.sh` archives the recordings and exports. Copy `./backups` and the
+archive to another disk.
+
 ## Quick start (Docker)
 
 Requirements: Docker Engine 24+ with Docker Compose v2. 4 CPU cores and 8 GB RAM are
@@ -383,7 +448,6 @@ Useful commands:
 docker compose logs -f backend worker
 docker compose exec backend python manage.py createsuperuser
 docker compose exec backend python manage.py shell
-docker compose --profile beat up -d                     # also start Celery beat (re-queues stalled finalizations and refinements)
 docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d   # GPU worker
 ```
 
@@ -517,12 +581,17 @@ npm run build
 | GET / POST | `/api/meetings/{id}/exports/` | viewer | List exports / request one: `{"file_type": "pdf", "mode": "original_and_english", "timestamps": "clock", "tz": "Asia/Kolkata"}` (200 when ready, 202 while building). Types: `pdf`, `docx`, `txt`, `srt`, `json`, `wav`, `mp3`, `original` |
 | GET | `/api/meetings/{id}/exports/{export_id}/` | viewer | Export status; `download_url` once ready |
 | GET | `/api/downloads/{token}/` | signed link | The file itself (link expires after `EXPORT_LINK_SECONDS`) |
+| GET | `/api/analytics/?date_from=&date_to=` | user | Totals, recording hours by month and per-meeting speakers/turns, for the meetings the user can see |
+| GET | `/api/analytics/meetings/{id}/` | viewer | Speaker-wise speaking time, share of the meeting, turns, average and longest turn |
+| GET | `/api/system/` | admin | Effective configuration, workers, waiting tasks and disk space |
 | WS | `/ws/meetings/{id}/?token=<access>` | viewer | Live `recording.status`, `transcript.segment`, `transcript.progress`, `speakers.updated`, `refine.progress` and `transcript.refined` events |
 | GET | `/api/audit-logs/` | admin | Audit trail |
 | GET | `/api/health/live/`, `/api/health/ready/` | anyone | Liveness / readiness (DB + Redis) |
 | WS | `/ws/ping/?token=<access>` | user | Authenticated WebSocket check |
 
-Meeting list filters: `search`, `date_from`, `date_to` (YYYY-MM-DD), `status`.
+Meeting list filters: `search` (title), `date_from`, `date_to` (YYYY-MM-DD), `status`,
+`transcript` (words said, original or English; each result then has `transcript_match`) and
+`speaker` (a speaker name, or `Person 3`).
 
 ## Configuration
 
@@ -530,19 +599,38 @@ All settings come from environment variables; see [`.env.example`](.env.example)
 full list with comments. Key ones: `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`,
 `CSRF_TRUSTED_ORIGINS`, `POSTGRES_*`, `JWT_ACCESS_MINUTES`, `JWT_REFRESH_HOURS`,
 `WEB_CONCURRENCY`, `CELERY_CONCURRENCY`, `AI_DEVICE`, `MEETING_DEFAULT_MAX_SPEAKERS`,
-`HF_HUB_OFFLINE`, `REFINE_ENABLED`, `REFINE_TRANSCRIBE`, `REFINE_WHISPER_MODEL`, `TRANSCRIPT_REMOVE_FILLERS`, `EXPORT_LINK_SECONDS`.
+`HF_HUB_OFFLINE`, `REFINE_ENABLED`, `REFINE_TRANSCRIBE`, `REFINE_WHISPER_MODEL`, `TRANSCRIPT_REMOVE_FILLERS`, `EXPORT_LINK_SECONDS`,
+`RETENTION_AUDIO_DAYS`, `RETENTION_MEETING_DAYS`, `RETENTION_EXPORT_DAYS`, `KEEP_CHUNK_FILES`,
+`BACKUP_INTERVAL_HOURS`, `BACKUP_KEEP_DAYS`.
 
 ## Hardware requirements
 
-These are planning estimates and will be replaced with measured results in Phase 8.
+Measured on a 4-vCPU, 16 GB RAM cloud VM with no GPU (full results in
+[docs/TESTING.md](docs/TESTING.md)):
 
-| Deployment | CPU | RAM | GPU | Notes |
+- **Live transcription with `small` keeps up with one meeting**, 5–20 s behind the speaker,
+  for 92 minutes without falling further behind. Three meetings at once also worked, but up
+  to about a minute behind.
+- **The final transcript with `medium`** takes about 0.8 × the meeting length for English
+  and 1.6–2.1 × for Hindi or mixed meetings (it translates as well).
+- **Memory, peak:** `asr-worker` 2.1 GB while live, 4.0–4.3 GB during the final pass (both
+  models loaded); `default` worker 0.33 GB; backend 0.15 GB; PostgreSQL under 1 GB; Redis
+  under 20 MB.
+
+| Deployment | CPU | RAM | GPU | What to expect |
 |---|---|---|---|---|
-| Phase 1 only | 2–4 cores | 4–8 GB | none | Web app and database |
-| CPU transcription | 8+ cores | 16–32 GB | none | Slower than real time with larger Whisper models |
-| GPU transcription | 8 cores | 32 GB | NVIDIA, 8–16 GB VRAM | Recommended for live transcription of long meetings |
+| Web app only (no AI) | 2 cores | 4 GB | none | Recording, playback, export |
+| Small team, CPU | 4 cores | 8 GB (16 GB comfortable) | none | One live meeting at a time; final transcript in about the meeting length |
+| Several meetings, CPU | 8–16 cores | 16–32 GB | none | Run one `asr-worker` per 4 cores for parallel meetings |
+| Busy or large-model | 8 cores | 32 GB | NVIDIA, 8–16 GB VRAM | Several live meetings, `large-v3` model, final transcript in minutes |
 
-Disk: plan roughly 1 GB per 10 hours of 16 kHz mono WAV, plus 5–10 GB for AI models.
+Only the 4-core row was measured. The other rows are estimates based on it, so check them
+with `replay_meeting` (see docs/TESTING.md) on your own hardware.
+
+**Disk:** the processed recording (48 kHz mono WAV) is about **345 MB per hour** and the
+browser's original WebM about 21 MB per hour, so plan roughly 0.4 GB per meeting hour. Add about
+2 GB for the AI models (`tiny`, `small`, `medium` and the speaker model; `large-v3` adds
+3 GB), the Docker images, and database backups (`./backups`).
 
 ## Roadmap
 
@@ -552,16 +640,17 @@ Disk: plan roughly 1 GB per 10 hours of 16 kHz mono WAV, plus 5–10 GB for AI m
 4. **Speaker diarization**: Pyannote embeddings, consistent speaker IDs, speaker management ✓
 5. **Live dashboard**: live speaker-wise transcript, processing progress, viewers, reconnection ✓
 6. **Post-processing**: full re-transcription, whole-meeting speaker matching, transcript editing, offline installation ✓
-7. **Download and export**: WAV/MP3/original, TXT/DOCX/PDF/SRT/JSON, signed download links ← *this phase*
-8. Testing and optimisation: long meetings, WER/DER measurement, production hardening
+7. **Download and export**: WAV/MP3/original, TXT/DOCX/PDF/SRT/JSON, signed download links ✓
+8. **Testing and optimisation**: measured accuracy and load ([docs/TESTING.md](docs/TESTING.md)), transcript search, analytics, backups, retention ✓ ← *this phase*
 
 ## Repository layout
 
 ```
-backend/            Django project (config/, apps/accounts, apps/meetings, apps/recordings, apps/transcription, apps/speakers, apps/core)
+backend/            Django project (config/, apps/accounts, meetings, recordings, transcription, speakers, exports, analytics, evaluation, core)
 frontend/           React + TypeScript (Vite) app, nginx config
 nginx/              HTTPS entry point (Dockerfile, config template, certificate script, certs/)
-scripts/            offline-bundle.sh (build on a PC with internet) and offline-install.sh (run on the offline server)
+scripts/            offline-bundle.sh / offline-install.sh, db-backup.sh, restore-db.sh, backup-files.sh, eval/build_test_meetings.py
+docs/TESTING.md     How the application was tested and the measured results
 docker-compose.yml  Full stack (CPU)
 docker-compose.gpu.yml  Optional NVIDIA GPU override
 .env.example        Sample configuration

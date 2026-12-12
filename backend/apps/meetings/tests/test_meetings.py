@@ -77,3 +77,42 @@ def test_search_and_date_filters(auth_api, make_user):
 
 def test_anonymous_rejected(api):
     assert api.get("/api/meetings/").status_code == 401
+
+
+def test_search_inside_transcripts_and_by_speaker(auth_api, make_user):
+    from apps.speakers.models import Speaker
+    from apps.transcription.models import TranscriptSegment
+
+    alice = make_user("alice")
+    client = auth_api(alice)
+    budget = Meeting.objects.get(meeting_id=create(client, meeting_title="Budget").data["meeting_id"])
+    other = Meeting.objects.get(meeting_id=create(client, meeting_title="Other").data["meeting_id"])
+    chair = Speaker.objects.create(meeting=budget, speaker_code=1, speaker_name="Chairman")
+    Speaker.objects.create(meeting=other, speaker_code=2)
+    TranscriptSegment.objects.create(
+        meeting=budget,
+        speaker=chair,
+        start_timestamp=12.0,
+        end_timestamp=15.0,
+        original_language="hi",
+        original_text="हमें इस महीने के अंत तक सॉफ्टवेयर का काम पूरा करना है।",
+        english_text="We need to complete the software work by the end of this month.",
+    )
+
+    res = client.get("/api/meetings/", {"transcript": "SOFTWARE work"})
+    assert [m["meeting_title"] for m in res.data["results"]] == ["Budget"]
+    match = res.data["results"][0]["transcript_match"]
+    assert match["start"] == 12.0 and match["speaker"] == "Chairman" and match["text"].startswith("We need")
+    hindi = client.get("/api/meetings/", {"transcript": "सॉफ्टवेयर"}).data["results"]
+    assert hindi[0]["transcript_match"]["text"].startswith("हमें")
+    assert client.get("/api/meetings/", {"transcript": "budget"}).data["count"] == 0
+
+    assert [m["meeting_title"] for m in client.get("/api/meetings/", {"speaker": "chair"}).data["results"]] == [
+        "Budget"
+    ]
+    assert [m["meeting_title"] for m in client.get("/api/meetings/", {"speaker": "Person 2"}).data["results"]] == [
+        "Other"
+    ]
+    assert client.get("/api/meetings/").data["results"][0]["transcript_match"] is None
+    # Another user's meetings are never searched.
+    assert auth_api(make_user("bob")).get("/api/meetings/", {"transcript": "software"}).data["count"] == 0

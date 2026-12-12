@@ -50,6 +50,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: cp .env.example .env
-      - run: bash -n scripts/offline-bundle.sh && bash -n scripts/offline-install.sh
+      - run: bash -n scripts/offline-bundle.sh && bash -n scripts/offline-install.sh && bash -n scripts/restore-db.sh && bash -n scripts/backup-files.sh && sh -n scripts/db-backup.sh
       - run: docker compose config --quiet
       - run: docker compose build
