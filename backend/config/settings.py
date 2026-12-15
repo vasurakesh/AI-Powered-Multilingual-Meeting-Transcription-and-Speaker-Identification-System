@@ -269,7 +269,9 @@ ASR_ENABLED = env_bool("ASR_ENABLED", True)
 # Note: "turbo"/"large-v3-turbo" cannot translate, so do not use them when Hindi is expected.
 WHISPER_MODEL = env("WHISPER_MODEL", "medium")
 WHISPER_DEVICE = env("WHISPER_DEVICE", AI_DEVICE)
-WHISPER_COMPUTE_TYPE = env("WHISPER_COMPUTE_TYPE", "")  # default: int8 on CPU, float16 on GPU
+# Empty = automatic: int8 on CPU; on an NVIDIA GPU float16 when it supports it (Volta, compute
+# capability 7.0, and newer), otherwise int8_float32 (Pascal cards such as the Quadro P6000).
+WHISPER_COMPUTE_TYPE = env("WHISPER_COMPUTE_TYPE", "")
 WHISPER_CPU_THREADS = env_int("WHISPER_CPU_THREADS", 0)  # 0 = all cores
 WHISPER_BEAM_SIZE = env_int("WHISPER_BEAM_SIZE", 5)
 WHISPER_DOWNLOAD_ROOT = env("WHISPER_DOWNLOAD_ROOT", "")  # default: Hugging Face cache (HF_HOME)
@@ -318,7 +320,13 @@ TRANSCRIPT_REMOVE_FILLERS = env_bool("TRANSCRIPT_REMOVE_FILLERS", False)
 # Pyannote 4 sends usage metrics to pyannote.ai unless disabled; keep everything local by default.
 os.environ["PYANNOTE_METRICS_ENABLED"] = "1" if env_bool("PYANNOTE_METRICS_ENABLED", False) else "0"
 
+# Queue for the post-meeting pass. "asr" (default): the speech worker does live and final
+# transcription in turn. "refine": a second speech worker (for example on a second GPU, see
+# docker-compose.gpu.yml) does only the final pass, so neither worker has to swap models.
+REFINE_QUEUE = env("REFINE_QUEUE", "asr")
+
 CELERY_TASK_ROUTES = {
+    "transcription.refine_meeting": {"queue": REFINE_QUEUE},
     "transcription.*": {"queue": "asr"},
 }
 

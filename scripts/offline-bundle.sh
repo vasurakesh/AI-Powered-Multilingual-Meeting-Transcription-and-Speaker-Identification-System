@@ -12,6 +12,8 @@
 #   REFINE_WHISPER_MODEL=         optional second model for the final pass, e.g. large-v3
 #   EXTRA_WHISPER_MODELS="small"  more models to include, space separated
 #   GPU=1                         build the NVIDIA GPU variant (docker-compose.gpu.yml)
+#   GPUS=2                        with GPU=1: the server has two GPUs, one for live transcription
+#                                 and one for the final pass
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -75,6 +77,12 @@ cat > "$OUT/models.env" <<ENV
 WHISPER_MODEL=$WHISPER_MODEL
 REFINE_WHISPER_MODEL=$REFINE_WHISPER_MODEL
 ENV
+if [ "${GPU:-0}" = "1" ]; then
+  echo "COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml" >> "$OUT/models.env"
+  if [ "${GPUS:-1}" -ge 2 ]; then
+    printf 'COMPOSE_PROFILES=second-gpu\nREFINE_QUEUE=refine\n' >> "$OUT/models.env"
+  fi
+fi
 
 echo
 echo "Bundle ready in $OUT ($(du -sh "$OUT" | cut -f1))."

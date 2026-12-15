@@ -53,3 +53,24 @@ jobs:
       - run: bash -n scripts/offline-bundle.sh && bash -n scripts/offline-install.sh && bash -n scripts/restore-db.sh && bash -n scripts/backup-files.sh && sh -n scripts/db-backup.sh
       - run: docker compose config --quiet
       - run: docker compose build
+
+  gpu-image:
+    # Builds the NVIDIA image and checks it still runs on Pascal GPUs (Quadro P6000, sm_61).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space for the CUDA image
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
+      - run: cp .env.example .env
+      - run: docker compose -f docker-compose.yml -f docker-compose.gpu.yml config --quiet
+      - run: COMPOSE_PROFILES=second-gpu docker compose -f docker-compose.yml -f docker-compose.gpu.yml config --quiet
+      - run: docker compose -f docker-compose.yml -f docker-compose.gpu.yml build asr-worker
+      - name: PyTorch and CTranslate2 support Pascal
+        run: |
+          docker run --rm --entrypoint python meetscribe-backend:gpu -c "
+          import torch, ctranslate2
+          arch = torch._C._cuda_getArchFlags()
+          print('torch', torch.__version__, 'CUDA', torch.version.cuda, arch)
+          print('ctranslate2', ctranslate2.__version__)
+          assert 'sm_61' in arch, 'this PyTorch build cannot run on Pascal GPUs'
+          "

@@ -19,7 +19,7 @@ case "$1" in
     ;;
   worker)
     case "${CELERY_QUEUES:-default}" in
-      *asr*)
+      *asr*|*refine*)
         # Check the Whisper and speaker models in the models volume (and download missing ones
         # when HF_HUB_OFFLINE=0). The worker starts either way so recording is never affected.
         if [ "${ASR_ENABLED:-true}" != "false" ]; then

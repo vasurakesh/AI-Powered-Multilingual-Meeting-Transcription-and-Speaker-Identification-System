@@ -509,10 +509,40 @@ After fixing the cause, restart the worker (`docker compose restart asr-worker`)
 
 ### GPU mode
 
-CPU is the default, and the application never requires a GPU to start. On a host with
-an NVIDIA GPU and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/),
-add `-f docker-compose.gpu.yml` to reserve the GPU for the worker and set
-`AI_DEVICE=cuda`. (The CUDA-enabled worker image arrives with Phase 3.)
+CPU is the default, and the application never needs a GPU to start. On a host with an
+NVIDIA GPU, its driver and the
+[NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/),
+`docker-compose.gpu.yml` builds the CUDA image (`meetscribe-backend:gpu`) for the speech
+workers and gives them the GPU:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
+```
+
+Put `COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml` in `.env` to make plain
+`docker compose` commands use it. An offline bundle built with `GPU=1` does this for you.
+
+- **Supported cards:** Pascal (for example Quadro P6000, GTX 10xx) and newer. The image uses
+  the CUDA 12.6 PyTorch wheels, because the CUDA 12.8 wheels no longer run on Pascal. For RTX 50
+  (Blackwell) cards, set `TORCH_INDEX=https://download.pytorch.org/whl/cu128` before building.
+  The driver must support CUDA 12 (version 525 or later; 550–580 recommended for Pascal).
+- **Precision** is chosen automatically. Cards from Volta (compute capability 7.0) onward use
+  `float16`. Pascal cards cannot run Whisper in `float16`, so they use `int8_float32`. Set
+  `WHISPER_COMPUTE_TYPE` to override (for example `float32`).
+- **Two GPUs:** add `COMPOSE_PROFILES=second-gpu` and `REFINE_QUEUE=refine` to `.env`. The
+  `asr-worker` then does live transcription on GPU `GPU_LIVE_DEVICE` (default 0), and an
+  `asr-refine-worker` does the final pass on GPU `GPU_REFINE_DEVICE` (default 1). Each keeps
+  its own model loaded, and live transcription never waits for a final pass.
+- **Models:** on a GPU, `large-v3` is practical. It needs about 3 GB of GPU memory in
+  `int8_float32` and is clearly better than `medium` for Hindi. A typical setup is
+  `WHISPER_MODEL=medium` live and `REFINE_WHISPER_MODEL=large-v3` for the final transcript.
+  With two large GPUs, `large-v3` can be used live too. Use `replay_meeting`
+  (docs/TESTING.md) to check that it keeps up. Do not use `turbo`, because it cannot
+  translate.
+
+Check that Docker can see the GPUs with
+`docker run --rm --gpus all --entrypoint nvidia-smi meetscribe-backend:gpu`. The `asr-worker`
+log names the device and precision when it loads a model (`Loading Whisper model … on cuda`).
 
 ### HTTPS
 
