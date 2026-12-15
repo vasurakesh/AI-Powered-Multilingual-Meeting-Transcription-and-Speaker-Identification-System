@@ -540,6 +540,8 @@ Put `COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml` in `.env` to make p
   (docs/TESTING.md) to check that it keeps up. Do not use `turbo`, because it cannot
   translate.
 
+Step-by-step commands for an offline server with GPUs: [docs/GPU-OFFLINE-DEPLOY.md](docs/GPU-OFFLINE-DEPLOY.md).
+
 Check that Docker can see the GPUs with
 `docker run --rm --gpus all --entrypoint nvidia-smi meetscribe-backend:gpu`. The `asr-worker`
 log names the device and precision when it loads a model (`Loading Whisper model … on cuda`).
