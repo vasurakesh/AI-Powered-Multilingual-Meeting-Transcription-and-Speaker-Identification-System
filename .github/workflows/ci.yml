@@ -55,7 +55,7 @@ jobs:
       - run: docker compose build
 
   gpu-image:
-    # Builds the NVIDIA image and checks it still runs on Pascal GPUs (Quadro P6000, sm_61).
+    # Builds the NVIDIA image and checks it still runs on Pascal GPUs (Quadro P6000, compute capability 6.1).
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -72,5 +72,6 @@ jobs:
           arch = torch._C._cuda_getArchFlags()
           print('torch', torch.__version__, 'CUDA', torch.version.cuda, arch)
           print('ctranslate2', ctranslate2.__version__)
-          assert 'sm_61' in arch, 'this PyTorch build cannot run on Pascal GPUs'
+          # sm_60 code also runs on compute capability 6.1 (CUDA binary compatibility within a major version)
+          assert 'sm_60' in arch or 'sm_61' in arch, 'this PyTorch build cannot run on Pascal GPUs'
           "
