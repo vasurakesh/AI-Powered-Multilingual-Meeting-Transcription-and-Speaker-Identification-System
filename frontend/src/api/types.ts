@@ -109,6 +109,8 @@ export interface RecordingSummary {
 export interface RefinementSummary {
   mode?: 'full' | 'speakers'
   model?: string | null
+  /** True when a person chose "Re-transcribe" (with `model`). */
+  retranscribe?: boolean
   started_at?: string
   finished_at?: string
   live_segments?: number
@@ -167,4 +169,20 @@ export interface Speaker {
   segment_count: number
   turn_count: number
   created_at: string
+}
+
+/** A Whisper model installed on the server that can be picked for one run (GET /api/transcription/models/). */
+export interface WhisperModelOption {
+  name: string
+  installed: boolean
+  /** The model used for live transcription. */
+  live_default: boolean
+  /** The model used for the automatic final pass. */
+  final_default: boolean
+}
+
+export interface TranscriptionModels {
+  models: WhisperModelOption[]
+  /** Suggested choice: the final-pass model when it is installed. */
+  default: string | null
 }

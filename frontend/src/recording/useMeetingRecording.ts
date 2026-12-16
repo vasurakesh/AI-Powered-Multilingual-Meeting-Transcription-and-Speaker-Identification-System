@@ -166,6 +166,16 @@ export function useMeetingRecording(meetingId: string) {
     }
   }, [meetingId])
 
+  /** Transcribe the whole recording again with another model. Errors are thrown to the caller (the dialog). */
+  const retranscribe = useCallback(
+    async (model: string) => {
+      const s = await transcriptApi.retranscribe(meetingId, model)
+      setSummary(s)
+      setMeeting((m) => (m ? { ...m, processing_status: s.processing_status } : m))
+    },
+    [meetingId],
+  )
+
   const refresh = useCallback(async () => {
     const [m, s] = await Promise.all([meetingsApi.get(meetingId), recordingApi.status(meetingId)])
     setMeeting(m)
@@ -489,6 +499,7 @@ export function useMeetingRecording(meetingId: string) {
     editSegment,
     revertSegment,
     refine,
+    retranscribe,
     resync,
     meeting,
     summary,

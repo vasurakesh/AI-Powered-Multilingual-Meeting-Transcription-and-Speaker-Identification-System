@@ -104,3 +104,60 @@ def test_refine_endpoint_checks_state(
     assert queued == [meeting.pk]
     res = auth_api(owner).post(url)  # already running
     assert res.status_code == 400 and "already" in str(res.data)
+
+
+@pytest.fixture
+def installed(monkeypatch, settings):
+    from apps.transcription import model_check
+
+    settings.WHISPER_MODEL_CHOICES = ["small", "medium", "large-v3"]
+    settings.WHISPER_MODEL = "small"
+    settings.REFINE_WHISPER_MODEL = "medium"
+    monkeypatch.setattr(model_check, "whisper_model_path", lambda name: None if name == "large-v3" else "/m")
+
+
+def test_models_endpoint_lists_only_installed_models(auth_api, owner, installed):
+    res = auth_api(owner).get(reverse("transcription-models"))
+    assert res.status_code == 200
+    assert [m["name"] for m in res.data["models"]] == ["small", "medium"]
+    assert res.data["default"] == "medium"
+
+
+def test_retranscribe_with_chosen_model(
+    auth_api, owner, meeting, settings, installed, monkeypatch, django_capture_on_commit_callbacks, make_user
+):
+    settings.ASR_ENABLED = True
+    settings.REFINE_TRANSCRIBE = False
+    url = reverse("meeting-retranscribe", args=[meeting.meeting_id])
+    client = auth_api(owner)
+    assert client.post(url, {}, format="json").status_code == 400
+    res = client.post(url, {"model": "large-v3"}, format="json")
+    assert res.status_code == 400 and "not installed" in str(res.data)
+    res = client.post(url, {"model": "huge"}, format="json")
+    assert res.status_code == 400 and "not one of the models" in str(res.data)
+    res = client.post(url, {"model": "small"}, format="json")
+    assert res.status_code == 400 and "not finalized" in str(res.data)
+
+    Meeting.objects.filter(pk=meeting.pk).update(
+        recording_status=RecordingStatus.STOPPED,
+        audio_status=AudioStatus.READY,
+        audio_file="m/meeting.wav",
+        processing_status=ProcessingStatus.COMPLETED,
+    )
+    viewer = make_user("viewer")
+    meeting.shared_with.add(viewer)
+    assert auth_api(viewer).post(url, {"model": "small"}, format="json").status_code == 403
+
+    from apps.transcription import tasks
+
+    queued = []
+    monkeypatch.setattr(tasks.refine_meeting_task, "delay", lambda pk: queued.append(pk))
+    with django_capture_on_commit_callbacks(execute=True):
+        res = client.post(url, {"model": "small"}, format="json")
+    assert res.status_code == 202 and res.data["processing_status"] == "post_processing"
+    assert queued == [meeting.pk]
+    meeting.refresh_from_db()
+    assert meeting.refine_summary["model"] == "small" and meeting.refine_summary["mode"] == "full"
+    assert AuditLog.objects.filter(action="transcript.retranscribe", metadata__model="small").exists()
+    res = client.post(url, {"model": "medium"}, format="json")  # already running
+    assert res.status_code == 400 and "already" in str(res.data)

@@ -1,6 +1,8 @@
 import { Alert, Button, LinearProgress, Stack, Typography } from '@mui/material'
+import { useState } from 'react'
 import type { Meeting, RecordingSummary, RefinementState } from '../api/types'
 import { formatDuration } from '../recording/clock'
+import { RetranscribeDialog } from './RetranscribeDialog'
 import { ProcessingChip } from './StatusChip'
 
 interface Props {
@@ -8,13 +10,16 @@ interface Props {
   summary: RecordingSummary | null
   /** Present when the user may run refinement again. */
   onRefine?: () => void
+  /** Present when the user may transcribe the meeting again with another model. */
+  onRetranscribe?: (model: string) => Promise<void>
 }
 
 /**
  * Where speech processing stands: how far the live transcript trails the audio, how much
  * is left after Stop, and then the post-meeting refinement that produces the final transcript.
  */
-export function ProcessingPanel({ meeting, summary, onRefine }: Props) {
+export function ProcessingPanel({ meeting, summary, onRefine, onRetranscribe }: Props) {
+  const [choosing, setChoosing] = useState(false)
   const progress = summary?.transcription
   const refinement = summary?.refinement
   const received = progress?.received_seconds ?? 0
@@ -22,14 +27,25 @@ export function ProcessingPanel({ meeting, summary, onRefine }: Props) {
   const behind = progress?.behind_seconds ?? 0
   const stopped = meeting.recording_status === 'stopped'
   const percent = received > 0 ? Math.min(100, (done / received) * 100) : 0
-  const canRefine = !!onRefine && stopped && (meeting.audio_status === 'ready' || meeting.audio_status === 'incomplete')
+  const audioReady = stopped && (meeting.audio_status === 'ready' || meeting.audio_status === 'incomplete')
+  const canRefine = !!onRefine && audioReady
+  const canRetranscribe = !!onRetranscribe && audioReady
+  const retranscribeButton = canRetranscribe && (
+    <Button size="small" variant="outlined" onClick={() => setChoosing(true)}>
+      Re-transcribe
+    </Button>
+  )
 
   let detail: React.ReactNode
   if (meeting.processing_status === 'post_processing') {
     const refined = Math.round((refinement?.progress ?? 0) * 100)
     detail = (
       <>
-        <Typography variant="body2">Refining the final transcript: {refined}%</Typography>
+        <Typography variant="body2">
+          {refinement?.summary?.retranscribe
+            ? `Re-transcribing with the ${refinement.summary.model} model: ${refined}%`
+            : `Refining the final transcript: ${refined}%`}
+        </Typography>
         <LinearProgress variant="determinate" value={refined} aria-label="Refinement progress" />
         <Typography variant="caption" color="text.secondary">
           The whole recording is transcribed again and speakers are matched across the meeting. The live transcript
@@ -57,26 +73,32 @@ export function ProcessingPanel({ meeting, summary, onRefine }: Props) {
             {reason}
           </Typography>
         )}
-        {canRefine && (
-          <Button size="small" variant="outlined" color="error" onClick={onRefine} sx={{ alignSelf: 'flex-start' }}>
-            Retry
-          </Button>
-        )}
+        <Stack direction="row" spacing={1}>
+          {canRefine && (
+            <Button size="small" variant="outlined" color="error" onClick={onRefine}>
+              Retry
+            </Button>
+          )}
+          {retranscribeButton}
+        </Stack>
       </>
     )
   } else if (meeting.processing_status === 'completed') {
     detail = refinement?.refined_at ? (
-      <RefinedSummary refinement={refinement} onRefine={canRefine ? onRefine : undefined} />
+      <RefinedSummary refinement={refinement} onRefine={canRefine ? onRefine : undefined} extra={retranscribeButton} />
     ) : (
       <>
         <Typography variant="body2" color="text.secondary">
           All {formatDuration(received)} of audio transcribed. This is the live (draft) transcript.
         </Typography>
-        {canRefine && (
-          <Button size="small" variant="outlined" onClick={onRefine} sx={{ alignSelf: 'flex-start' }}>
-            Refine transcript
-          </Button>
-        )}
+        <Stack direction="row" spacing={1}>
+          {canRefine && (
+            <Button size="small" variant="outlined" onClick={onRefine}>
+              Refine transcript
+            </Button>
+          )}
+          {retranscribeButton}
+        </Stack>
       </>
     )
   } else if (received === 0) {
@@ -117,11 +139,27 @@ export function ProcessingPanel({ meeting, summary, onRefine }: Props) {
         <ProcessingChip status={meeting.processing_status} />
       </Stack>
       {detail}
+      {onRetranscribe && choosing && (
+        <RetranscribeDialog
+          open
+          currentModel={refinement?.summary?.model}
+          onClose={() => setChoosing(false)}
+          onStart={onRetranscribe}
+        />
+      )}
     </Stack>
   )
 }
 
-function RefinedSummary({ refinement, onRefine }: { refinement: RefinementState; onRefine?: () => void }) {
+function RefinedSummary({
+  refinement,
+  onRefine,
+  extra,
+}: {
+  refinement: RefinementState
+  onRefine?: () => void
+  extra?: React.ReactNode
+}) {
   const s = refinement.summary
   const lines: string[] = []
   if (s.speakers_before != null && s.speakers_after != null && s.speakers_before !== s.speakers_after) {
@@ -140,15 +178,25 @@ function RefinedSummary({ refinement, onRefine }: { refinement: RefinementState;
       <Typography variant="body2">
         Final transcript ready{s.mode === 'speakers' ? ' (speakers refined; live text kept)' : ''}.
       </Typography>
+      {s.mode === 'full' && s.model && (
+        <Typography variant="caption" color="text.secondary" data-testid="final-model">
+          {s.retranscribe ? 'Re-transcribed' : 'Transcribed'} with the {s.model} model.
+        </Typography>
+      )}
       {lines.map((line) => (
         <Typography key={line} variant="caption" color="text.secondary">
           {line}
         </Typography>
       ))}
-      {onRefine && (
-        <Button size="small" onClick={onRefine} sx={{ alignSelf: 'flex-start', px: 0 }}>
-          Refine again
-        </Button>
+      {(onRefine || extra) && (
+        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+          {onRefine && (
+            <Button size="small" onClick={onRefine} sx={{ px: 0 }}>
+              Refine again
+            </Button>
+          )}
+          {extra}
+        </Stack>
       )}
     </>
   )

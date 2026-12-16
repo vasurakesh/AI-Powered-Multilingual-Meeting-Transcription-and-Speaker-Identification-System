@@ -255,7 +255,12 @@ export default function MeetingLivePage() {
             </Paper>
 
             <Paper sx={{ p: 2 }}>
-              <ProcessingPanel meeting={m} summary={r.summary} onRefine={canEdit ? r.refine : undefined} />
+              <ProcessingPanel
+                meeting={m}
+                summary={r.summary}
+                onRefine={canEdit ? r.refine : undefined}
+                onRetranscribe={canEdit ? r.retranscribe : undefined}
+              />
             </Paper>
 
             <Paper sx={{ p: 2 }}>

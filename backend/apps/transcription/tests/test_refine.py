@@ -188,6 +188,18 @@ def test_refine_model_setting_is_used(meeting, fake, settings):
     assert engine.model_name() == settings.WHISPER_MODEL  # back to the live model afterwards
 
 
+def test_chosen_model_is_used_even_in_speaker_only_mode(meeting, fake, settings):
+    settings.REFINE_TRANSCRIBE = False  # plain refinement would keep the live text
+    settings.REFINE_WHISPER_MODEL = "medium"
+    assert refine.start_refinement(meeting, "small", force_transcribe=True)
+    assert set(fake.models) == {"small"}
+    meeting.refresh_from_db()
+    assert meeting.refine_summary["model"] == "small" and meeting.refine_summary["mode"] == "full"
+    assert meeting.refine_summary["retranscribe"] is True
+    assert [s.original_text for s in final_transcript(meeting)][0] == "Refined words here."
+    assert engine.model_name() == settings.WHISPER_MODEL
+
+
 def test_failure_keeps_live_transcript(meeting, fake, monkeypatch):
     def boom(*a, **k):
         raise RuntimeError("model crashed")

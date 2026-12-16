@@ -48,3 +48,18 @@ def test_status_lists_each_configured_model(monkeypatch, settings):
         ("Final transcript", "medium", False),
         ("Speaker identification", settings.DIARIZATION_EMBEDDING_MODEL, True),
     ]
+
+
+def test_installed_whisper_models_include_configured_ones(monkeypatch, settings):
+    settings.WHISPER_MODEL_CHOICES = ["small", "medium", "large-v3"]
+    settings.WHISPER_MODEL = "small"
+    settings.REFINE_WHISPER_MODEL = "/models/my-ct2-model"
+    installed = {"small", "large-v3", "/models/my-ct2-model"}
+    monkeypatch.setattr(model_check, "whisper_model_path", lambda name: "/m" if name in installed else None)
+    rows = model_check.installed_whisper_models()
+    assert [(r["name"], r["installed"], r["live_default"], r["final_default"]) for r in rows] == [
+        ("small", True, True, False),
+        ("medium", False, False, False),
+        ("large-v3", True, False, False),
+        ("/models/my-ct2-model", True, False, True),
+    ]

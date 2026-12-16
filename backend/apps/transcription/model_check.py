@@ -63,6 +63,28 @@ def is_missing_model_error(exc: BaseException) -> bool:
     return isinstance(exc, LocalEntryNotFoundError)
 
 
+def installed_whisper_models() -> list[dict]:
+    """
+    Whisper models a person can choose for one run, each with whether it is installed locally.
+
+    Candidates are WHISPER_MODEL_CHOICES plus the configured live and final models. Only the
+    local cache is checked, so this works offline.
+    """
+    live = settings.WHISPER_MODEL
+    final = settings.REFINE_WHISPER_MODEL or settings.WHISPER_MODEL
+    names = [*settings.WHISPER_MODEL_CHOICES, live, final]
+    names = [n for i, n in enumerate(names) if n and n not in names[:i]]
+    return [
+        {
+            "name": name,
+            "installed": whisper_model_path(name) is not None,
+            "live_default": name == live,
+            "final_default": name == final,
+        }
+        for name in names
+    ]
+
+
 def status() -> list[dict]:
     """One row per configured model: what it is used for, its name and whether it is installed."""
     rows: list[dict] = []
