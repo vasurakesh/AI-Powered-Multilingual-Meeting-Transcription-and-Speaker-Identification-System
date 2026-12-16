@@ -188,11 +188,26 @@ X_FRAME_OPTIONS = "DENY"
 # ---------------------------------------------------------------------------
 REDIS_URL = env("REDIS_URL")
 
+# Read timeout for the live-update (Channels) connections to Redis. Channels waits up to 5 s
+# for each message with a blocking Redis read, and redis-py 8 also defaults to a 5 s read
+# timeout, so idle WebSocket connections crashed with "Timeout reading from redis:6379" and
+# live updates stopped. This must stay well above 5 s.
+REDIS_SOCKET_TIMEOUT = float(env("REDIS_SOCKET_TIMEOUT", "30"))
+
 if REDIS_URL:
     CHANNEL_LAYERS = {
         "default": {
             "BACKEND": "channels_redis.core.RedisChannelLayer",
-            "CONFIG": {"hosts": [REDIS_URL]},
+            "CONFIG": {
+                "hosts": [
+                    {
+                        "address": REDIS_URL,
+                        "socket_timeout": REDIS_SOCKET_TIMEOUT,
+                        "socket_connect_timeout": 5,
+                        "socket_keepalive": True,
+                    }
+                ]
+            },
         }
     }
 else:
