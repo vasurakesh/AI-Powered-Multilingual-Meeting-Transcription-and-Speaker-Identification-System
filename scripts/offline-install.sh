@@ -26,8 +26,9 @@ cd "$TARGET"
 
 echo "==> Copying AI models into the models volume"
 docker volume create meetscribe_models >/dev/null
-# Copied as root, then handed to the image's "app" user: some cache files are private (mode 600)
-# and their owner id from the online PC does not match this server.
+# Copied as root, then handed to the image's "app" user: some cache files are private (mode 600),
+# some folders may be read-only, and owner ids from the online PC do not match this server.
+# Root can read and write all of them, whatever an earlier, failed run left in the volume.
 docker run --rm --network none --user 0 -v meetscribe_models:/data/models -v "$BUNDLE/models:/import:ro" \
   meetscribe-backend:latest sh -c 'cp -R /import/. /data/models/ && chown -R app:app /data/models && chmod -R u+rwX,go+rX /data/models'
 
