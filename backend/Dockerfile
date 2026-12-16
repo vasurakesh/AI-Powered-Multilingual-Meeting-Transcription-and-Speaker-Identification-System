@@ -15,7 +15,8 @@ RUN groupadd --system app && useradd --system --gid app --home /app app
 
 WORKDIR /app
 # PyTorch for Pyannote: CPU wheels by default (about 1/10 the size of the CUDA build).
-# docker-compose.gpu.yml points TORCH_INDEX at the CUDA wheels instead.
+# docker-compose.gpu.yml points TORCH_INDEX at the CUDA 12.6 wheels instead (they still support
+# Pascal GPUs such as the Quadro P6000; PyTorch 2.15 and later have no CUDA 12.6 wheels).
 ARG TORCH_INDEX=https://download.pytorch.org/whl/cpu
 RUN pip install --index-url "$TORCH_INDEX" "torch>=2.8,<3" "torchaudio>=2.8,<3"
 

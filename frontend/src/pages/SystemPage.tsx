@@ -78,7 +78,11 @@ export default function SystemPage() {
               [
                 'Tasks waiting',
                 data.services.waiting_tasks
-                  ? `Speech: ${data.services.waiting_tasks.asr ?? 0} · Other: ${data.services.waiting_tasks.default ?? 0}`
+                  ? `Speech: ${data.services.waiting_tasks.asr ?? 0}` +
+                    (data.speech.final_queue !== 'asr' && data.speech.final_queue !== 'default'
+                      ? ` · Final pass: ${data.services.waiting_tasks[data.speech.final_queue] ?? 0}`
+                      : '') +
+                    ` · Other: ${data.services.waiting_tasks.default ?? 0}`
                   : '—',
               ],
             ]}
@@ -90,6 +94,7 @@ export default function SystemPage() {
               ['Live model', data.speech.live_model],
               ['Final transcript model', data.speech.final_model],
               ['Device', data.speech.device.toUpperCase()],
+              ['Precision', data.speech.compute_type],
               ['Languages', data.speech.languages.map((l) => LANGUAGE_NAMES[l] ?? l).join(', ')],
               ['Offline mode', ok(data.speech.offline, 'On', 'Off')],
             ]}

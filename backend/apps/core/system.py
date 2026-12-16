@@ -49,7 +49,8 @@ def _waiting_tasks() -> dict[str, int] | None:
 
     try:
         client = redis.Redis.from_url(settings.CELERY_BROKER_URL, socket_connect_timeout=2, socket_timeout=2)
-        return {queue: int(client.llen(queue)) for queue in ("default", "asr")}
+        queues = dict.fromkeys(["default", "asr", settings.REFINE_QUEUE])
+        return {queue: int(client.llen(queue)) for queue in queues}
     except Exception:
         return None
 
@@ -78,6 +79,9 @@ def overview() -> dict:
             "enabled": settings.ASR_ENABLED,
             "live_model": settings.WHISPER_MODEL,
             "final_model": settings.REFINE_WHISPER_MODEL or settings.WHISPER_MODEL,
+            "final_queue": settings.REFINE_QUEUE,
+            "compute_type": settings.WHISPER_COMPUTE_TYPE
+            or ("automatic (float16; int8_float32 on Pascal GPUs)" if settings.AI_DEVICE == "cuda" else "int8"),
             "device": settings.AI_DEVICE,
             "languages": list(settings.ASR_LANGUAGES),
             "beam_size": settings.WHISPER_BEAM_SIZE,

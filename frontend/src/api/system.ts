@@ -18,6 +18,8 @@ export interface SystemOverview {
     enabled: boolean
     live_model: string
     final_model: string
+    final_queue: string
+    compute_type: string
     device: string
     languages: string[]
     beam_size: number

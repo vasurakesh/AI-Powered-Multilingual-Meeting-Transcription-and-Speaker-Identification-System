@@ -31,9 +31,14 @@ docker run --rm --network none -v meetscribe_models:/data/models -v "$BUNDLE/mod
 
 if [ ! -f .env ]; then
   cp .env.example .env
-  # Use the models that are in the bundle.
+  # Use the models (and, for a GPU bundle, the GPU settings) that are in the bundle.
   while IFS='=' read -r key value; do
-    [ -n "$key" ] && sed -i "s|^$key=.*|$key=$value|" .env
+    [ -z "$key" ] && continue
+    if grep -q "^$key=" .env; then
+      sed -i "s|^$key=.*|$key=$value|" .env
+    else
+      echo "$key=$value" >> .env
+    fi
   done < "$BUNDLE/models.env"
   # Fresh random secrets, so the defaults are never used in production.
   secret() { head -c 48 /dev/urandom | base64 | tr -d '/+=\n' | head -c 50; }
@@ -52,6 +57,10 @@ if [ "$CREATED" = "1" ]; then
   echo "  - DJANGO_ADMIN_USERNAME / DJANGO_ADMIN_PASSWORD: the first administrator"
 else
   echo "Upgraded the installation in $(pwd); your .env was kept."
+fi
+if grep -q "^COMPOSE_FILE=.*gpu" .env; then
+  echo "GPU mode is set in .env (COMPOSE_FILE). Check the GPU is visible to Docker first:"
+  echo "  docker run --rm --gpus all --entrypoint nvidia-smi meetscribe-backend:gpu"
 fi
 echo "Then start it with:"
 echo "  cd $(pwd) && docker compose up -d --no-build"

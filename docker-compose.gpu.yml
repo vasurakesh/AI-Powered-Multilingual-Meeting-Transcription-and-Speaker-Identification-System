@@ -1,21 +1,84 @@
-# Optional GPU override. Requires an NVIDIA GPU and the NVIDIA Container Toolkit.
-#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
-# Without this file everything runs on CPU, so a GPU is never required to start.
+# Optional GPU override. Requires an NVIDIA GPU, its driver and the NVIDIA Container Toolkit.
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d
+# or put COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml in .env (the offline
+# installer does this for a GPU bundle). Without this file everything runs on CPU.
+#
+# One GPU: the asr-worker does live and final transcription on GPU_LIVE_DEVICE.
+# Two GPUs: also set in .env
+#   COMPOSE_PROFILES=second-gpu
+#   REFINE_QUEUE=refine
+# and the asr-refine-worker does the final pass on GPU_REFINE_DEVICE, so each GPU keeps
+# its own model loaded and live transcription never waits for a final pass.
+x-gpu-build: &gpu-build
+  context: ./backend
+  args:
+    GPU: "true"
+    # CUDA 12.6 PyTorch wheels run on Pascal (Quadro P6000, GTX 10xx) up to Hopper; the
+    # CUDA 12.8 wheels dropped Pascal. RTX 50 (Blackwell) cards need .../whl/cu128 instead.
+    TORCH_INDEX: ${TORCH_INDEX:-https://download.pytorch.org/whl/cu126}
+
+x-gpu-env: &gpu-env
+  NVIDIA_DRIVER_CAPABILITIES: compute,utility
+  AI_DEVICE: cuda
+  WHISPER_DEVICE: cuda
+  DIARIZATION_DEVICE: cuda
+
 services:
-  asr-worker:
-    build:
-      context: ./backend
-      args:
-        GPU: "true"
-        TORCH_INDEX: https://download.pytorch.org/whl/cu128
-    image: meetscribe-backend:gpu
+  # Only so the System page reports GPU mode; the web server itself runs no AI models.
+  backend:
     environment:
       AI_DEVICE: cuda
-      WHISPER_DEVICE: cuda
+
+  asr-worker:
+    build: *gpu-build
+    image: meetscribe-backend:gpu
+    environment:
+      <<: *gpu-env
     deploy:
       resources:
         reservations:
           devices:
             - driver: nvidia
-              count: ${GPU_COUNT:-1}
+              device_ids: ["${GPU_LIVE_DEVICE:-0}"]
+              capabilities: [gpu]
+
+  asr-refine-worker:
+    profiles: ["second-gpu"]
+    image: meetscribe-backend:gpu
+    env_file: .env
+    command: ["worker"]
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      REDIS_URL: redis://redis:6379/0
+      MEDIA_ROOT: /data
+      RECORDINGS_ROOT: /data/recordings
+      EXPORTS_ROOT: /data/exports
+      MODELS_ROOT: /data/models
+      HF_HOME: /data/models/huggingface
+      HF_HUB_OFFLINE: ${HF_HUB_OFFLINE:-1}
+      <<: *gpu-env
+      CELERY_QUEUES: refine
+      CELERY_CONCURRENCY: "1"
+    volumes:
+      - recordings:/data/recordings
+      - exports:/data/exports
+      - models:/data/models
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A config inspect ping -d celery@$${HOSTNAME} --timeout 10 | grep -q pong"]
+      interval: 60s
+      timeout: 20s
+      retries: 3
+      start_period: 600s
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${GPU_REFINE_DEVICE:-1}"]
               capabilities: [gpu]

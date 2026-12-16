@@ -29,6 +29,22 @@ def model_name() -> str:
     return _override or settings.WHISPER_MODEL
 
 
+def default_compute_type(device: str) -> str:
+    """int8 on CPU; on a GPU float16 where it is supported, else int8_float32 (Pascal, compute capability 6.1)."""
+    if device != "cuda":
+        return "int8"
+    try:
+        import ctranslate2
+
+        supported = ctranslate2.get_supported_compute_types("cuda")
+    except Exception:  # noqa: BLE001 - no usable GPU: let WhisperModel report the real error
+        return "float16"
+    for choice in ("float16", "int8_float32", "float32"):
+        if choice in supported:
+            return choice
+    return "float32"
+
+
 def get_model():
     """The Whisper model in use. Only one is kept in memory; switching models unloads the other."""
     global _model, _model_name
@@ -40,7 +56,7 @@ def get_model():
 
                 _model = None  # free the previous model before loading another
                 device = settings.WHISPER_DEVICE
-                compute = settings.WHISPER_COMPUTE_TYPE or ("float16" if device == "cuda" else "int8")
+                compute = settings.WHISPER_COMPUTE_TYPE or default_compute_type(device)
                 logger.info("Loading Whisper model %s on %s (%s)", name, device, compute)
                 try:
                     _model = WhisperModel(
