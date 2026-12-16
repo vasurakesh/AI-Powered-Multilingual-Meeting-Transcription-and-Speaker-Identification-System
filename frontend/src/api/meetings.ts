@@ -10,6 +10,8 @@ export interface MeetingFilters {
   transcript?: string
   /** Speaker name, or "Person 3". */
   speaker?: string
+  /** "upload" for uploaded audio files only. */
+  source?: string
   page?: number
 }
 

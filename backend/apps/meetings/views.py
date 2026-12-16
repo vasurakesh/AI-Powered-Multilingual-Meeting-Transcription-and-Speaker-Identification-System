@@ -17,7 +17,7 @@ class MeetingViewSet(viewsets.ModelViewSet):
     CRUD for meetings, looked up by the public `meeting_id` UUID.
     Users see meetings they own or that are shared with them; administrators see all.
     Query params: `search` (title), `date_from`, `date_to` (YYYY-MM-DD), `status`,
-    `transcript` (words said in the meeting, original or English) and `speaker`
+    `source` (recording or upload), `transcript` (words said in the meeting, original or English) and `speaker`
     (a speaker's name, or "Person 3").
     """
 
@@ -26,7 +26,11 @@ class MeetingViewSet(viewsets.ModelViewSet):
     lookup_field = "meeting_id"
 
     def get_queryset(self):
-        qs = Meeting.objects.visible_to(self.request.user).select_related("created_by").prefetch_related("shared_with")
+        qs = (
+            Meeting.objects.visible_to(self.request.user)
+            .select_related("created_by", "upload")
+            .prefetch_related("shared_with")
+        )
         params = self.request.query_params
         if search := params.get("search"):
             qs = qs.filter(meeting_title__icontains=search)
@@ -34,6 +38,8 @@ class MeetingViewSet(viewsets.ModelViewSet):
             qs = qs.filter(meeting_date__date__gte=date_from)
         if (date_to := parse_date(params.get("date_to") or "")) is not None:
             qs = qs.filter(meeting_date__date__lte=date_to)
+        if source := params.get("source"):
+            qs = qs.filter(source=source)
         if status := params.get("status"):
             qs = qs.filter(recording_status=status)
         if text := (params.get("transcript") or "").strip():

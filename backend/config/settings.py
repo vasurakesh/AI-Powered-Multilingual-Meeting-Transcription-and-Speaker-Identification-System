@@ -273,6 +273,12 @@ FFPROBE_BINARY = env("FFPROBE_BINARY", "ffprobe")
 AUDIO_CHUNK_MAX_BYTES = env_int("AUDIO_CHUNK_MAX_BYTES", 10 * 1024 * 1024)
 AUDIO_ALLOWED_MIME_TYPES = env_list("AUDIO_ALLOWED_MIME_TYPES", "audio/webm,audio/ogg,audio/mp4")
 AUDIO_FINAL_SAMPLE_RATE = env_int("AUDIO_FINAL_SAMPLE_RATE", 48000)
+# Audio files uploaded for transcription (any format FFmpeg can read). The browser sends them in
+# parts of UPLOAD_PART_BYTES, so the web server's request size limit (200 MB) is never reached.
+UPLOAD_MAX_BYTES = env_int("UPLOAD_MAX_BYTES", 2 * 1024 * 1024 * 1024)
+UPLOAD_PART_BYTES = env_int("UPLOAD_PART_BYTES", 16 * 1024 * 1024)
+# An upload that has not received data for this long is deleted (the browser was closed mid-upload).
+UPLOAD_ABANDON_HOURS = env_int("UPLOAD_ABANDON_HOURS", 24)
 # After Stop, wait this long without new chunks before finalizing a take whose last chunk is unknown.
 RECORDING_FINALIZE_GRACE_SECONDS = env_int("RECORDING_FINALIZE_GRACE_SECONDS", 60)
 # Finalize anyway (marking gaps) if chunks are still missing after this long.

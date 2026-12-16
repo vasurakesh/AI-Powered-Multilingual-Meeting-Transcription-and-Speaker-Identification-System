@@ -36,7 +36,7 @@ const AUDIO: { kind: ExportKind; label: string; hint: string }[] = [
 ]
 
 interface Props {
-  meeting: Pick<Meeting, 'meeting_id' | 'audio_status' | 'transcription_mode'>
+  meeting: Pick<Meeting, 'meeting_id' | 'audio_status' | 'transcription_mode'> & Partial<Pick<Meeting, 'source'>>
   /** Transcript display mode to preselect (the one shown on the page). */
   mode?: TranscriptionMode
   hasTranscript?: boolean
@@ -119,7 +119,14 @@ export function DownloadMenu({ meeting, mode, hasTranscript = true, compact = fa
         )}
         <Divider />
         <ListSubheader>Recording</ListSubheader>
-        {AUDIO.map((a) => item(a, audioReady))}
+        {AUDIO.map((a) =>
+          item(
+            a.kind === 'original' && meeting.source === 'upload'
+              ? { ...a, label: 'Original uploaded file', hint: 'Exactly as uploaded' }
+              : a,
+            audioReady,
+          ),
+        )}
         {!audioReady && (
           <Typography variant="caption" color="text.secondary" sx={{ px: 2, display: 'block' }}>
             {meeting.audio_status === 'deleted'

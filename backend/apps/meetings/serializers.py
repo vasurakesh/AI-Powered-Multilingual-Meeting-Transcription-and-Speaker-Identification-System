@@ -14,6 +14,7 @@ class MeetingSerializer(serializers.ModelSerializer):
     )
     can_edit = serializers.SerializerMethodField()
     transcript_match = serializers.SerializerMethodField()
+    upload = serializers.SerializerMethodField()
 
     class Meta:
         model = Meeting
@@ -26,6 +27,8 @@ class MeetingSerializer(serializers.ModelSerializer):
             "max_speakers",
             "transcription_mode",
             "recording_consent",
+            "source",
+            "upload",
             "start_time",
             "end_time",
             "duration",
@@ -43,6 +46,7 @@ class MeetingSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = [
             "meeting_id",
+            "source",
             "start_time",
             "end_time",
             "duration",
@@ -61,6 +65,15 @@ class MeetingSerializer(serializers.ModelSerializer):
     def get_can_edit(self, obj) -> bool:
         request = self.context.get("request")
         return bool(request and obj.can_edit(request.user))
+
+    def get_upload(self, obj) -> dict | None:
+        """For an uploaded audio file: its name and the Whisper model chosen for it."""
+        if obj.source != "upload":
+            return None
+        upload = getattr(obj, "upload", None)
+        if upload is None:
+            return None
+        return {"file_name": upload.file_name, "whisper_model": upload.whisper_model, "status": upload.status}
 
     def get_transcript_match(self, obj) -> dict | None:
         """With `?transcript=`: the first place the words were said, for the meeting list."""

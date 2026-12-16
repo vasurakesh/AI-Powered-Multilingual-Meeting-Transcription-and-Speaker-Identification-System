@@ -7,6 +7,7 @@ import LogoutIcon from '@mui/icons-material/Logout'
 import MenuIcon from '@mui/icons-material/Menu'
 import PersonIcon from '@mui/icons-material/PersonOutlined'
 import GraphicEqIcon from '@mui/icons-material/GraphicEq'
+import UploadFileIcon from '@mui/icons-material/UploadFileOutlined'
 import {
   AppBar,
   Avatar,
@@ -37,6 +38,7 @@ const DRAWER_WIDTH = 240
 const NAV = [
   { to: '/', label: 'Dashboard', icon: <DashboardIcon />, end: true },
   { to: '/meetings', label: 'Meetings', icon: <EventNoteIcon /> },
+  { to: '/upload', label: 'Transcribe a file', icon: <UploadFileIcon /> },
   { to: '/analytics', label: 'Analytics', icon: <AnalyticsIcon /> },
   { to: '/users', label: 'User management', icon: <GroupIcon />, adminOnly: true },
   { to: '/system', label: 'System', icon: <SettingsIcon />, adminOnly: true },

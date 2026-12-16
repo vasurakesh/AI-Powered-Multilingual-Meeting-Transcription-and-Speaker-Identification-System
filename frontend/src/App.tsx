@@ -9,6 +9,7 @@ import MeetingsPage from './pages/MeetingsPage'
 import SystemPage from './pages/SystemPage'
 import NotFoundPage from './pages/NotFoundPage'
 import ProfilePage from './pages/ProfilePage'
+import UploadPage from './pages/UploadPage'
 import UsersPage from './pages/UsersPage'
 
 export default function App() {
@@ -24,6 +25,7 @@ export default function App() {
       >
         <Route index element={<DashboardPage />} />
         <Route path="meetings" element={<MeetingsPage />} />
+        <Route path="upload" element={<UploadPage />} />
         <Route path="analytics" element={<AnalyticsPage />} />
         <Route path="meetings/:meetingId" element={<MeetingLivePage />} />
         <Route path="profile" element={<ProfilePage />} />

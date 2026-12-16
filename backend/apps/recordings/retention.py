@@ -88,6 +88,9 @@ def delete_audio(meeting: Meeting, reason: str) -> None:
 
 def apply_retention(now=None) -> dict:
     counts = {"meetings_deleted": 0, "recordings_deleted": 0, "exports_deleted": 0}
+    from .upload import remove_abandoned_uploads
+
+    counts["abandoned_uploads_deleted"] = remove_abandoned_uploads(now)
     finished = Q(recording_status=RecordingStatus.STOPPED) | Q(recording_status=RecordingStatus.NOT_STARTED)
 
     if (days := settings.RETENTION_MEETING_DAYS) > 0:
