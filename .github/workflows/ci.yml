@@ -53,6 +53,10 @@ jobs:
       - run: bash -n scripts/offline-bundle.sh && bash -n scripts/offline-install.sh && bash -n scripts/restore-db.sh && bash -n scripts/backup-files.sh && sh -n scripts/db-backup.sh
       - run: docker compose config --quiet
       - run: docker compose build
+      - name: nginx configurations load (backend and frontend are looked up per request)
+        run: |
+          docker run --rm --entrypoint nginx meetscribe-frontend:latest -t
+          docker run --rm -e FRONTEND_UPSTREAM=frontend:80 -e PUBLIC_HOSTNAME=localhost -e HTTPS_PORT=443 meetscribe-nginx:latest nginx -t
 
   gpu-image:
     # Builds the NVIDIA image and checks it still runs on Pascal GPUs (Quadro P6000, compute capability 6.1).
