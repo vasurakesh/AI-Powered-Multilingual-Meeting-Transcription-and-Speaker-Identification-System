@@ -41,3 +41,19 @@ def test_final_pass_can_go_to_its_own_worker(refine_queue, expected):
         env["REFINE_QUEUE"] = refine_queue
     out = subprocess.run([sys.executable, "-c", ROUTE], env=env, capture_output=True, text=True, check=True)
     assert out.stdout.strip() == expected
+
+
+@pytest.mark.parametrize(("keep", "loads"), [(True, ["small", "large-v3"]), (False, ["small", "large-v3", "small"])])
+def test_switching_models_reloads_only_when_not_kept(monkeypatch, settings, keep, loads):
+    settings.WHISPER_MODEL = "small"
+    settings.WHISPER_KEEP_MODELS = keep
+    monkeypatch.setattr(engine, "_model", None)
+    monkeypatch.setattr(engine, "_model_name", None)
+    monkeypatch.setattr(engine, "_cache", {})
+    loaded = []
+    monkeypatch.setattr(engine, "_load", lambda name: loaded.append(name) or f"model:{name}")
+    assert engine.get_model() == "model:small"
+    with engine.use_model("large-v3"):
+        assert engine.get_model() == "model:large-v3"
+    assert engine.get_model() == "model:small"
+    assert loaded == loads

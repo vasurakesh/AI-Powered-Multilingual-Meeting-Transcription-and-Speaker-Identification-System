@@ -7,8 +7,10 @@
 # Two GPUs: also set in .env
 #   COMPOSE_PROFILES=second-gpu
 #   REFINE_QUEUE=refine
-# and the asr-refine-worker does the final pass on GPU_REFINE_DEVICE, so each GPU keeps
-# its own model loaded and live transcription never waits for a final pass.
+# Then both GPUs transcribe live meetings: the asr-worker on GPU_LIVE_DEVICE does only live
+# transcription, and asr-worker-2 on GPU_REFINE_DEVICE does live transcription and every final
+# pass. Two meetings at once are transcribed on both cards in parallel, and a final pass never
+# holds up live transcription on the first card. Each worker keeps its models loaded.
 x-gpu-build: &gpu-build
   context: ./backend
   args:
@@ -42,7 +44,7 @@ services:
               device_ids: ["${GPU_LIVE_DEVICE:-0}"]
               capabilities: [gpu]
 
-  asr-refine-worker:
+  asr-worker-2:
     profiles: ["second-gpu"]
     image: meetscribe-backend:gpu
     env_file: .env
@@ -57,7 +59,8 @@ services:
       HF_HOME: /data/models/huggingface
       HF_HUB_OFFLINE: ${HF_HUB_OFFLINE:-1}
       <<: *gpu-env
-      CELERY_QUEUES: refine
+      # Live transcription as well as the final pass (REFINE_QUEUE=refine sends final passes here only).
+      CELERY_QUEUES: asr,refine
       CELERY_CONCURRENCY: "1"
     volumes:
       - recordings:/data/recordings

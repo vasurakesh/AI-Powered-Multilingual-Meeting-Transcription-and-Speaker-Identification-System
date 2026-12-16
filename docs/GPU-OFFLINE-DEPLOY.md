@@ -17,8 +17,8 @@ is the CUDA image and the models. Check the real size with `du -sh`.
 | `WHISPER_MODEL` | `medium` | Live transcript. It was accurate in our tests (docs/TESTING.md) and is fast on a GPU. |
 | `REFINE_WHISPER_MODEL` | `large-v3` | Final transcript. It is clearly better for Hindi. It needs about 3–4 GB of GPU memory, so it fits easily on 24 GB. |
 | Precision | automatic | P6000 cards cannot run Whisper in float16. The app picks `int8_float32` on them by itself. |
-| GPU 0 | live transcription (`asr-worker`) | |
-| GPU 1 | final pass (`asr-refine-worker`) | Each GPU keeps its own model loaded, so live transcription never waits. |
+| GPU 0 | live transcription (`asr-worker`) | Always free for live meetings. |
+| GPU 1 | live transcription and final pass (`asr-worker-2`) | Takes live work when GPU 0 is busy (several meetings at once) and does every final pass. |
 
 Do not use `turbo` or `large-v3-turbo`, because they cannot translate Hindi to English. These
 GPU settings have not been measured on a P6000 yet. After installing, check the speed with
@@ -121,7 +121,7 @@ sudo docker run --rm --gpus all --entrypoint nvidia-smi meetscribe-backend:gpu
 
 cd /opt/meetscribe
 sudo docker compose up -d --no-build
-sudo docker compose ps          # asr-worker and asr-refine-worker should be running / healthy
+sudo docker compose ps          # asr-worker and asr-worker-2 should be running / healthy
 ```
 
 ## 5. Confirm it works
@@ -132,7 +132,7 @@ sudo docker compose exec asr-worker python manage.py download_models
 
 # Each worker lists its models and later shows "Loading Whisper model … on cuda (int8_float32)"
 sudo docker compose logs asr-worker | grep -E "Model ready|MODEL MISSING|Loading Whisper"
-sudo docker compose logs asr-refine-worker | grep -E "Model ready|MODEL MISSING|Loading Whisper"
+sudo docker compose logs asr-worker-2 | grep -E "Model ready|MODEL MISSING|Loading Whisper"
 ```
 
 Open the application, record a short test meeting, and watch the GPUs while it runs:
@@ -141,8 +141,9 @@ Open the application, record a short test meeting, and watch the GPUs while it r
 watch -n 2 nvidia-smi
 ```
 
-A `python` process uses GPU 0 during the meeting. After Stop, a second process uses GPU 1 for
-the final pass. The **System** page (admins) should show Device CUDA, every model as
+Each card shows a `python` process once its worker has loaded a model. A single meeting is
+transcribed on one card at a time; two meetings at once, or a meeting while another one's final
+pass runs, use both cards. The **System** page (admins) should show Device CUDA, every model as
 Installed, and both workers.
 
 ## Troubleshooting

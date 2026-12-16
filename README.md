@@ -539,10 +539,13 @@ Put `COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml` in `.env` to make p
 - **Precision** is chosen automatically. Cards from Volta (compute capability 7.0) onward use
   `float16`. Pascal cards cannot run Whisper in `float16`, so they use `int8_float32`. Set
   `WHISPER_COMPUTE_TYPE` to override (for example `float32`).
-- **Two GPUs:** add `COMPOSE_PROFILES=second-gpu` and `REFINE_QUEUE=refine` to `.env`. The
-  `asr-worker` then does live transcription on GPU `GPU_LIVE_DEVICE` (default 0), and an
-  `asr-refine-worker` does the final pass on GPU `GPU_REFINE_DEVICE` (default 1). Each keeps
-  its own model loaded, and live transcription never waits for a final pass.
+- **Two GPUs:** add `COMPOSE_PROFILES=second-gpu` and `REFINE_QUEUE=refine` to `.env`. Both
+  cards then transcribe live meetings. The `asr-worker` on GPU `GPU_LIVE_DEVICE` (default 0)
+  does live transcription only. `asr-worker-2` on GPU `GPU_REFINE_DEVICE` (default 1) does live
+  transcription and every final pass. Meetings held at the same time are spread over both
+  cards, and a final pass never holds up live transcription on the first card. One meeting's
+  live transcript is produced in order, a piece at a time, so a single meeting uses one card at
+  any moment. On a GPU each worker keeps its Whisper models loaded (`WHISPER_KEEP_MODELS`).
 - **Models:** on a GPU, `large-v3` is practical. It needs about 3 GB of GPU memory in
   `int8_float32` and is clearly better than `medium` for Hindi. A typical setup is
   `WHISPER_MODEL=medium` live and `REFINE_WHISPER_MODEL=large-v3` for the final transcript.
