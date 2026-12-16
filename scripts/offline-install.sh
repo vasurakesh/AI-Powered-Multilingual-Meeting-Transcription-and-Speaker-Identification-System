@@ -26,8 +26,10 @@ cd "$TARGET"
 
 echo "==> Copying AI models into the models volume"
 docker volume create meetscribe_models >/dev/null
-docker run --rm --network none -v meetscribe_models:/data/models -v "$BUNDLE/models:/import:ro" \
-  meetscribe-backend:latest sh -c 'cp -R /import/. /data/models/'
+# Copied as root, then handed to the image's "app" user: some cache files are private (mode 600)
+# and their owner id from the online PC does not match this server.
+docker run --rm --network none --user 0 -v meetscribe_models:/data/models -v "$BUNDLE/models:/import:ro" \
+  meetscribe-backend:latest sh -c 'cp -R /import/. /data/models/ && chown -R app:app /data/models && chmod -R u+rwX,go+rX /data/models'
 
 if [ ! -f .env ]; then
   cp .env.example .env
