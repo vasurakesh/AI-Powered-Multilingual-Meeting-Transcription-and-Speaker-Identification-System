@@ -287,6 +287,9 @@ WHISPER_DEVICE = env("WHISPER_DEVICE", AI_DEVICE)
 # Empty = automatic: int8 on CPU; on an NVIDIA GPU float16 when it supports it (Volta, compute
 # capability 7.0, and newer), otherwise int8_float32 (Pascal cards such as the Quadro P6000).
 WHISPER_COMPUTE_TYPE = env("WHISPER_COMPUTE_TYPE", "")
+# Keep every Whisper model a worker has loaded (live and final-pass models) instead of swapping
+# them. Default: on with a GPU (plenty of memory, slow to reload), off on CPU (saves RAM).
+WHISPER_KEEP_MODELS = env_bool("WHISPER_KEEP_MODELS", WHISPER_DEVICE == "cuda")
 WHISPER_CPU_THREADS = env_int("WHISPER_CPU_THREADS", 0)  # 0 = all cores
 WHISPER_BEAM_SIZE = env_int("WHISPER_BEAM_SIZE", 5)
 WHISPER_DOWNLOAD_ROOT = env("WHISPER_DOWNLOAD_ROOT", "")  # default: Hugging Face cache (HF_HOME)

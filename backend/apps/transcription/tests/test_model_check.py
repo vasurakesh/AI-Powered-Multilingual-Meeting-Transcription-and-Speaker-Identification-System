@@ -9,6 +9,7 @@ from apps.transcription import engine, model_check
 def fresh_engine(monkeypatch):
     monkeypatch.setattr(engine, "_model", None)
     monkeypatch.setattr(engine, "_model_name", None)
+    monkeypatch.setattr(engine, "_cache", {})
 
 
 def test_missing_whisper_model_gives_a_clear_error(fresh_engine, monkeypatch, settings):
