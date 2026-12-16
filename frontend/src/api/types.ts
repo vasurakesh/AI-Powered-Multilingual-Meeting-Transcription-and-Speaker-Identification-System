@@ -39,6 +39,9 @@ export interface Meeting {
   max_speakers: number
   transcription_mode: TranscriptionMode
   recording_consent: boolean
+  /** "upload" for an audio file uploaded for transcription. */
+  source?: MeetingSource
+  upload?: MeetingUploadInfo | null
   start_time: string | null
   end_time: string | null
   duration: string | null
@@ -54,6 +57,27 @@ export interface Meeting {
   transcript_match?: TranscriptMatch | null
   created_at: string
   updated_at: string
+}
+
+export type MeetingSource = 'recording' | 'upload'
+
+export interface MeetingUploadInfo {
+  file_name: string
+  whisper_model: string
+  status: UploadStatus
+}
+
+export type UploadStatus = 'uploading' | 'converting' | 'ready' | 'failed'
+
+/** An audio file being uploaded for transcription (see backend apps/recordings/upload.py). */
+export interface UploadState {
+  file_name: string
+  size_bytes: number
+  received_bytes: number
+  part_bytes: number
+  whisper_model: string
+  status: UploadStatus
+  error: string
 }
 
 export interface TranscriptMatch {
@@ -102,6 +126,8 @@ export interface RecordingSummary {
   transcription: TranscriptionProgress
   transcription_error?: string
   refinement?: RefinementState
+  source?: MeetingSource
+  upload?: UploadState | null
   takes: TakeSummary[]
 }
 

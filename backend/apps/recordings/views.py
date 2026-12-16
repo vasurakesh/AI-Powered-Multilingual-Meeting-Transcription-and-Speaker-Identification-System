@@ -12,7 +12,15 @@ from apps.meetings.models import Meeting
 from apps.meetings.serializers import MeetingSerializer
 
 from . import services
-from .serializers import AudioChunkSerializer, ChunkUploadSerializer, StartSerializer, StopSerializer
+from . import upload as upload_service
+from .models import AudioUpload
+from .serializers import (
+    AudioChunkSerializer,
+    ChunkUploadSerializer,
+    StartSerializer,
+    StopSerializer,
+    UploadCreateSerializer,
+)
 
 
 def get_meeting(request, meeting_id, *, edit: bool) -> Meeting:
@@ -101,3 +109,72 @@ class ChunkListCreateView(generics.ListAPIView):
             },
             status=status.HTTP_200_OK if result.duplicate else status.HTTP_201_CREATED,
         )
+
+
+class UploadCreateView(APIView):
+    """
+    POST /api/uploads/ {"file_name", "size_bytes", "whisper_model", "title"?, "max_speakers"?}
+    Starts the transcription of an audio file: creates its meeting and returns where to send the file.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        data = UploadCreateSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        upload = upload_service.create_upload(request.user, **data.validated_data)
+        audit.record(
+            request,
+            "upload.created",
+            target=upload.meeting,
+            metadata={"file": upload.file_name, "bytes": upload.size_bytes, "model": upload.whisper_model},
+        )
+        return Response(
+            {
+                "meeting": MeetingSerializer(upload.meeting, context={"request": request}).data,
+                "upload": upload_service.upload_summary(upload),
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class UploadPartView(APIView):
+    """
+    GET /api/uploads/{id}/ - how much of the file the server has (to continue an upload).
+    PUT /api/uploads/{id}/?offset=N - the next part of the file as the raw request body.
+    """
+
+    permission_classes = [IsAuthenticated]
+    parser_classes = []  # the body is read as a stream, never parsed or held in memory
+
+    def _upload(self, request, meeting_id, *, edit: bool) -> AudioUpload:
+        meeting = get_meeting(request, meeting_id, edit=edit)
+        return get_object_or_404(AudioUpload, meeting=meeting)
+
+    def get(self, request, meeting_id):
+        return Response(upload_service.upload_summary(self._upload(request, meeting_id, edit=False)))
+
+    def put(self, request, meeting_id):
+        upload = self._upload(request, meeting_id, edit=True)
+        try:
+            offset = int(request.query_params.get("offset", ""))
+        except ValueError:
+            return Response({"offset": ["Give the byte offset of this part."]}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            upload = upload_service.append_part(upload, offset, request.stream)
+        except upload_service.UploadConflict as exc:
+            return Response(exc.summary, status=status.HTTP_409_CONFLICT)
+        return Response(upload_service.upload_summary(upload))
+
+
+class UploadCompleteView(APIView):
+    """POST /api/uploads/{id}/complete/ - every part is in: convert and transcribe the file."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, meeting_id):
+        meeting = get_meeting(request, meeting_id, edit=True)
+        upload = upload_service.complete_upload(get_object_or_404(AudioUpload, meeting=meeting))
+        audit.record(request, "upload.completed", target=meeting, metadata={"file": upload.file_name})
+        meeting.refresh_from_db()
+        return Response(services.recording_summary(meeting), status=status.HTTP_202_ACCEPTED)

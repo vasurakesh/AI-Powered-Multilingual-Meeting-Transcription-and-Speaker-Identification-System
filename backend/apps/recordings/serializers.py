@@ -52,3 +52,15 @@ class AudioChunkSerializer(serializers.ModelSerializer):
             "processing_status",
             "created_at",
         ]
+
+
+class UploadCreateSerializer(serializers.Serializer):
+    file_name = serializers.CharField(max_length=255)
+    size_bytes = serializers.IntegerField(min_value=1)
+    whisper_model = serializers.CharField(max_length=128)
+    title = serializers.CharField(max_length=255, required=False, allow_blank=True, default="")
+    description = serializers.CharField(required=False, allow_blank=True, default="")
+    max_speakers = serializers.IntegerField(min_value=1, max_value=20, required=False)
+    transcription_mode = serializers.ChoiceField(
+        choices=["english", "original_and_english"], required=False, default="original_and_english"
+    )

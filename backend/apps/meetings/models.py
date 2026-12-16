@@ -36,6 +36,11 @@ class TranscriptionMode(models.TextChoices):
     ORIGINAL_AND_ENGLISH = "original_and_english", "Original language + English"
 
 
+class MeetingSource(models.TextChoices):
+    RECORDING = "recording", "Recorded in the browser"
+    UPLOAD = "upload", "Uploaded audio file"
+
+
 class MeetingQuerySet(models.QuerySet):
     def visible_to(self, user):
         if user.is_admin_role:
@@ -63,6 +68,9 @@ class Meeting(models.Model):
     )
     transcription_mode = models.CharField(
         max_length=32, choices=TranscriptionMode.choices, default=TranscriptionMode.ORIGINAL_AND_ENGLISH
+    )
+    source = models.CharField(
+        max_length=16, choices=MeetingSource.choices, default=MeetingSource.RECORDING, db_index=True
     )
     recording_consent = models.BooleanField(
         default=False, help_text="Organiser confirmed participants consented to being recorded."

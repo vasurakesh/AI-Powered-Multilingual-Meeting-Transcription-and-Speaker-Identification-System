@@ -211,13 +211,15 @@ export default function MeetingLivePage() {
                     <ProcessingChip status={m.processing_status} />
                   </Stack>
                 </Box>
-                <LinearProgress
-                  variant="determinate"
-                  value={r.level * 100}
-                  aria-label="Microphone level"
-                  color={r.level > 0.9 ? 'error' : 'success'}
-                  sx={{ height: 8, borderRadius: 4 }}
-                />
+                {m.source !== 'upload' && (
+                  <LinearProgress
+                    variant="determinate"
+                    value={r.level * 100}
+                    aria-label="Microphone level"
+                    color={r.level > 0.9 ? 'error' : 'success'}
+                    sx={{ height: 8, borderRadius: 4 }}
+                  />
+                )}
                 {canEdit ? (
                   <Stack direction="row" spacing={1} sx={{ justifyContent: 'center', flexWrap: 'wrap' }}>
                     {!live && serverStatus === 'not_started' && (
@@ -318,6 +320,11 @@ export default function MeetingLivePage() {
               </Typography>
               <Stack spacing={0.5}>
                 <Typography variant="body2">{formatDateTime(m.meeting_date)}</Typography>
+                {m.upload && (
+                  <Typography variant="body2" color="text.secondary" sx={{ wordBreak: 'break-all' }}>
+                    Uploaded file {m.upload.file_name} · transcribed with {m.upload.whisper_model}
+                  </Typography>
+                )}
                 {m.description && (
                   <Typography variant="body2" color="text.secondary">
                     {m.description}

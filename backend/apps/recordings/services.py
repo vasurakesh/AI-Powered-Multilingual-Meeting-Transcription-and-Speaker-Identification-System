@@ -19,11 +19,11 @@ from django.db.models import Count, Max, Q, Sum
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
-from apps.meetings.models import AudioStatus, Meeting, RecordingStatus
+from apps.meetings.models import AudioStatus, Meeting, MeetingSource, RecordingStatus
 
 from . import storage
 from .ffmpeg import FFmpegError, concat_to_wav, decoded_duration, probe_duration
-from .models import AudioChunk, ChunkStatus, RecordingTake
+from .models import AudioChunk, AudioUpload, ChunkStatus, RecordingTake
 
 logger = logging.getLogger(__name__)
 
@@ -97,6 +97,8 @@ def recording_summary(meeting: Meeting) -> dict:
             "error": meeting.refine_error,
             "summary": meeting.refine_summary or {},
         },
+        "source": meeting.source,
+        "upload": _upload_summary(meeting),
         "takes": [
             {
                 "index": t.index,
@@ -111,6 +113,15 @@ def recording_summary(meeting: Meeting) -> dict:
             for t in takes
         ],
     }
+
+
+def _upload_summary(meeting: Meeting) -> dict | None:
+    if meeting.source != MeetingSource.UPLOAD:
+        return None
+    from .upload import upload_summary
+
+    upload = AudioUpload.objects.filter(meeting=meeting).first()
+    return upload_summary(upload) if upload else None
 
 
 # ---------------------------------------------------------------------------

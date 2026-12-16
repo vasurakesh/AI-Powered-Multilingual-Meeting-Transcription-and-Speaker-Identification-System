@@ -5,7 +5,7 @@ from celery import shared_task
 from django.conf import settings
 from django.utils import timezone
 
-from apps.meetings.models import AudioStatus, Meeting
+from apps.meetings.models import AudioStatus, Meeting, MeetingSource
 
 from .ffmpeg import FFmpegError
 from .services import finalize, finalize_readiness
@@ -26,6 +26,11 @@ def finalize_recording(self, meeting_pk: int) -> str:
         return "missing"
     if meeting.audio_status != AudioStatus.FINALIZING:
         return f"skipped ({meeting.audio_status})"
+    if meeting.source == MeetingSource.UPLOAD:
+        from .upload import process_upload
+
+        Meeting.objects.filter(pk=meeting_pk).update(updated_at=timezone.now())
+        return process_upload(meeting)
     if not finalize_readiness(meeting).ready:
         if not settings.CELERY_TASK_ALWAYS_EAGER:  # eager mode ignores countdown; the beat task retries instead
             finalize_recording.apply_async((meeting_pk,), countdown=RECHECK_SECONDS)

@@ -325,6 +325,34 @@ Most of the remaining error there is speech missed or falsely detected by voice-
 detection, not speaker confusion; Phase 8 measured it further (see
 [docs/TESTING.md](docs/TESTING.md#optimisations-made-from-these-results)).
 
+## Transcribing an uploaded audio file
+
+**Transcribe a file** in the side menu takes an existing recording instead of a live meeting:
+
+1. Drop or choose a file: MP3, WAV, M4A, AAC, OGG, OPUS, FLAC, WMA, AMR, WebM, or the
+   audio track of a video file (anything FFmpeg can read), up to 2 GB (`UPLOAD_MAX_BYTES`).
+2. Pick the speech recognition model. Only Whisper models installed on the server are
+   listed (`WHISPER_MODEL_CHOICES`, plus `WHISPER_MODEL` and `REFINE_WHISPER_MODEL`); the
+   default is the final-pass model. If a small model gets words wrong, transcribe the file
+   again with a larger one (or use **Re-transcribe** on its meeting page).
+3. **Transcribe.** The browser sends the file in parts of `UPLOAD_PART_BYTES` (16 MB), so
+   the web server's 200 MB request limit never applies and a dropped connection only
+   repeats one part. The server converts it with FFmpeg, then the same post-meeting pass as
+   a recorded meeting transcribes it (Hindi→English translation included) and identifies
+   the speakers.
+4. When it finishes, **Download PDF** and **Download Word** appear (timestamps count from
+   the start of the file). The file also becomes a meeting, so its transcript page, speaker
+   names, search, analytics and every other download format work as usual, and
+   **Original uploaded file** downloads it exactly as uploaded.
+
+You can leave the page once the upload is done; progress continues on the server and the
+file is listed under **Recent uploads**. An upload the browser never finished is deleted
+after `UPLOAD_ABANDON_HOURS` (24) by the daily clean-up. Conversion runs on the `worker`
+container, transcription on the speech worker (or the final-pass worker with
+`REFINE_QUEUE=refine`), so a long file waits its turn with live meetings like a refinement
+does. Measured locally: a 460 MB WAV (40 min) uploaded in 2 s over the loopback and was
+converted in 7 s; a 78 s MP3 was transcribed with `small` on 4 vCPUs in 40 s.
+
 ## What Phase 7 delivers: downloads and export
 
 Every finished meeting has a **Download** button on its page and a download icon in the
@@ -641,6 +669,9 @@ npm run build
 | PATCH | `/api/meetings/{id}/transcript/{segment_id}/` | owner/admin | Correct text: `{"original_text": "…", "english_text": "…"}` (automatic text kept) |
 | POST | `/api/meetings/{id}/transcript/{segment_id}/revert/` | owner/admin | Back to the automatic text |
 | POST | `/api/meetings/{id}/refine/` | owner/admin | Run post-meeting refinement again (edits are kept) |
+| POST | `/api/uploads/` | user | Start transcribing a file: `{"file_name", "size_bytes", "whisper_model", "title"?, "max_speakers"?, "transcription_mode"?}`; returns the new meeting and `part_bytes` |
+| GET / PUT | `/api/uploads/{id}/?offset=N` | viewer / owner | Bytes received so far / the next part as the raw body (`application/octet-stream`); 409 with `received_bytes` if out of order |
+| POST | `/api/uploads/{id}/complete/` | owner/admin | All parts sent: convert and transcribe |
 | GET / POST | `/api/meetings/{id}/exports/` | viewer | List exports / request one: `{"file_type": "pdf", "mode": "original_and_english", "timestamps": "clock", "tz": "Asia/Kolkata"}` (200 when ready, 202 while building). Types: `pdf`, `docx`, `txt`, `srt`, `json`, `wav`, `mp3`, `original` |
 | GET | `/api/meetings/{id}/exports/{export_id}/` | viewer | Export status; `download_url` once ready |
 | GET | `/api/downloads/{token}/` | signed link | The file itself (link expires after `EXPORT_LINK_SECONDS`) |
@@ -652,7 +683,7 @@ npm run build
 | GET | `/api/health/live/`, `/api/health/ready/` | anyone | Liveness / readiness (DB + Redis) |
 | WS | `/ws/ping/?token=<access>` | user | Authenticated WebSocket check |
 
-Meeting list filters: `search` (title), `date_from`, `date_to` (YYYY-MM-DD), `status`,
+Meeting list filters: `search` (title), `date_from`, `date_to` (YYYY-MM-DD), `status`, `source` (`recording` or `upload`),
 `transcript` (words said, original or English; each result then has `transcript_match`) and
 `speaker` (a speaker name, or `Person 3`).
 
@@ -662,7 +693,7 @@ All settings come from environment variables; see [`.env.example`](.env.example)
 full list with comments. Key ones: `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`,
 `CSRF_TRUSTED_ORIGINS`, `POSTGRES_*`, `JWT_ACCESS_MINUTES`, `JWT_REFRESH_HOURS`,
 `WEB_CONCURRENCY`, `CELERY_CONCURRENCY`, `AI_DEVICE`, `MEETING_DEFAULT_MAX_SPEAKERS`,
-`HF_HUB_OFFLINE`, `REFINE_ENABLED`, `REFINE_TRANSCRIBE`, `REFINE_WHISPER_MODEL`, `WHISPER_MODEL_CHOICES`, `TRANSCRIPT_REMOVE_FILLERS`, `EXPORT_LINK_SECONDS`,
+`HF_HUB_OFFLINE`, `REFINE_ENABLED`, `REFINE_TRANSCRIBE`, `REFINE_WHISPER_MODEL`, `WHISPER_MODEL_CHOICES`, `UPLOAD_MAX_BYTES`, `UPLOAD_PART_BYTES`, `UPLOAD_ABANDON_HOURS`, `TRANSCRIPT_REMOVE_FILLERS`, `EXPORT_LINK_SECONDS`,
 `RETENTION_AUDIO_DAYS`, `RETENTION_MEETING_DAYS`, `RETENTION_EXPORT_DAYS`, `KEEP_CHUNK_FILES`,
 `BACKUP_INTERVAL_HOURS`, `BACKUP_KEEP_DAYS`.
 

@@ -80,3 +80,36 @@ class AudioChunk(models.Model):
 
     def __str__(self) -> str:
         return f"{self.take} chunk {self.chunk_sequence}"
+
+
+class UploadStatus(models.TextChoices):
+    UPLOADING = "uploading", "Uploading"
+    CONVERTING = "converting", "Converting"
+    READY = "ready", "Converted"
+    FAILED = "failed", "Failed"
+
+
+class AudioUpload(models.Model):
+    """
+    An audio file uploaded for transcription. The browser sends it in parts that are appended
+    to `file` in order; once complete it is converted to the meeting WAV and transcribed by the
+    same post-meeting pass as a recorded meeting, with the Whisper model chosen at upload.
+    """
+
+    meeting = models.OneToOneField(Meeting, on_delete=models.CASCADE, related_name="upload")
+    file_name = models.CharField(max_length=255, help_text="Name of the file on the uploader's computer.")
+    file = models.CharField(max_length=512, help_text="Uploaded bytes, relative to RECORDINGS_ROOT.")
+    size_bytes = models.PositiveBigIntegerField()
+    received_bytes = models.PositiveBigIntegerField(default=0)
+    whisper_model = models.CharField(max_length=128)
+    status = models.CharField(max_length=16, choices=UploadStatus.choices, default=UploadStatus.UPLOADING)
+    error = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self) -> str:
+        return f"{self.file_name} ({self.meeting_id})"
+
+    @property
+    def is_complete(self) -> bool:
+        return self.received_bytes >= self.size_bytes
