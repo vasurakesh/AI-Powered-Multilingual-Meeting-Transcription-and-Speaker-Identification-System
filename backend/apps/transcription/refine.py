@@ -67,9 +67,16 @@ def can_start(meeting: Meeting) -> str | None:
     return None
 
 
-def start_refinement(meeting: Meeting) -> bool:
-    """Queue refinement of a finished meeting. Returns False if it is already running or cannot run."""
-    mode = "full" if settings.REFINE_TRANSCRIBE else "speakers"
+def start_refinement(meeting: Meeting, model: str | None = None, *, force_transcribe: bool = False) -> bool:
+    """
+    Queue refinement of a finished meeting. Returns False if it is already running or cannot run.
+
+    `model` runs speech recognition with that Whisper model instead of the configured final-pass
+    model; `force_transcribe` transcribes the whole recording again even with REFINE_TRANSCRIBE=false
+    (the "Re-transcribe" action).
+    """
+    mode = "full" if (settings.REFINE_TRANSCRIBE or force_transcribe) else "speakers"
+    model = (model or settings.REFINE_WHISPER_MODEL or settings.WHISPER_MODEL) if mode == "full" else None
     with transaction.atomic():
         started = (
             Meeting.objects.filter(pk=meeting.pk, audio_status__in=[AudioStatus.READY, AudioStatus.INCOMPLETE])
@@ -82,7 +89,8 @@ def start_refinement(meeting: Meeting) -> bool:
                 refine_lock_until=None,
                 refine_summary={
                     "mode": mode,
-                    "model": (settings.REFINE_WHISPER_MODEL or settings.WHISPER_MODEL) if mode == "full" else None,
+                    "model": model,
+                    "retranscribe": force_transcribe,
                     "started_at": timezone.now().isoformat(),
                 },
                 updated_at=timezone.now(),
@@ -101,7 +109,7 @@ def start_refinement(meeting: Meeting) -> bool:
         transaction.on_commit(queue)
     meeting.refresh_from_db()
     broadcast(meeting, "recording.status", recording_summary(meeting))
-    logger.info("Meeting %s: refinement queued (%s)", meeting.meeting_id, mode)
+    logger.info("Meeting %s: refinement queued (%s, model %s)", meeting.meeting_id, mode, model or "default")
     return True
 
 
@@ -156,8 +164,10 @@ def refine_slice(meeting: Meeting) -> bool:
     takes = _takes(meeting)
     budget = settings.REFINE_SLICE_SECONDS
     wav = storage.absolute(meeting.audio_file)
-    transcribe = (meeting.refine_summary or {}).get("mode", "full") == "full"
-    with engine.use_model(settings.REFINE_WHISPER_MODEL if transcribe else None):
+    summary = meeting.refine_summary or {}
+    transcribe = summary.get("mode", "full") == "full"
+    model = summary.get("model") or settings.REFINE_WHISPER_MODEL
+    with engine.use_model(model if transcribe else None):
         for take in takes:
             while take.refine_until < take.duration - 0.05:
                 if budget <= 0:

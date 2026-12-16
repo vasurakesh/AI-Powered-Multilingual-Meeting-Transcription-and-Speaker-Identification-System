@@ -1,6 +1,13 @@
 from django.urls import path
 
-from .views import RefineView, SegmentEditView, SegmentRevertView, TranscriptView
+from .views import (
+    RefineView,
+    RetranscribeView,
+    SegmentEditView,
+    SegmentRevertView,
+    TranscriptionModelsView,
+    TranscriptView,
+)
 
 urlpatterns = [
     path("meetings/<uuid:meeting_id>/transcript/", TranscriptView.as_view(), name="meeting-transcript"),
@@ -11,4 +18,6 @@ urlpatterns = [
         name="segment-revert",
     ),
     path("meetings/<uuid:meeting_id>/refine/", RefineView.as_view(), name="meeting-refine"),
+    path("meetings/<uuid:meeting_id>/retranscribe/", RetranscribeView.as_view(), name="meeting-retranscribe"),
+    path("transcription/models/", TranscriptionModelsView.as_view(), name="transcription-models"),
 ]

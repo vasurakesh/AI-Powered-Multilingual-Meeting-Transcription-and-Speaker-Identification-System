@@ -271,6 +271,15 @@ marked **Final**.
   pass. `REFINE_WHISPER_MODEL` can name a larger model for this pass only (for example
   `small` live and `medium` or `large-v3` afterwards). With `REFINE_TRANSCRIBE=false` the
   live text is kept and only speakers are refined, which is much faster.
+- **Re-transcribe with another model.** On a finished meeting, **Re-transcribe** opens a
+  dialog to pick any Whisper model installed on the server (for example `large-v3` when
+  `medium` missed words) and runs the whole final pass again with it: full transcription,
+  translation and speaker matching. Manual edits are kept. Only models in the models volume
+  are offered (`WHISPER_MODEL_CHOICES`, plus `WHISPER_MODEL` and `REFINE_WHISPER_MODEL`);
+  add more to the offline bundle with `EXTRA_WHISPER_MODELS="small large-v3"`. Picking a
+  model other than the live one makes the speech worker load it; if that worker also serves
+  live meetings, it switches models between slices, so other live meetings run slower during
+  the run (a separate final-pass worker, `REFINE_QUEUE=refine`, avoids this).
 - **Speakers matched across the whole meeting.** Live diarization decides who is speaking
   utterance by utterance, so a short or noisy first turn can create an extra "Person N".
   Refinement clusters every speaker turn of the meeting together, dissolves "speakers" with
@@ -465,6 +474,7 @@ On a PC **with** internet (Linux, macOS or Windows with WSL; Docker running):
 git clone <this repository> && cd <repository>
 WHISPER_MODEL=medium scripts/offline-bundle.sh /path/to/usb/meetscribe-offline
 # Optional: REFINE_WHISPER_MODEL=large-v3 to add a larger model for the final pass,
+#           EXTRA_WHISPER_MODELS="small large-v3" for more models to pick in Re-transcribe,
 #           GPU=1 to include the NVIDIA GPU worker image.
 ```
 
@@ -652,7 +662,7 @@ All settings come from environment variables; see [`.env.example`](.env.example)
 full list with comments. Key ones: `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`,
 `CSRF_TRUSTED_ORIGINS`, `POSTGRES_*`, `JWT_ACCESS_MINUTES`, `JWT_REFRESH_HOURS`,
 `WEB_CONCURRENCY`, `CELERY_CONCURRENCY`, `AI_DEVICE`, `MEETING_DEFAULT_MAX_SPEAKERS`,
-`HF_HUB_OFFLINE`, `REFINE_ENABLED`, `REFINE_TRANSCRIBE`, `REFINE_WHISPER_MODEL`, `TRANSCRIPT_REMOVE_FILLERS`, `EXPORT_LINK_SECONDS`,
+`HF_HUB_OFFLINE`, `REFINE_ENABLED`, `REFINE_TRANSCRIBE`, `REFINE_WHISPER_MODEL`, `WHISPER_MODEL_CHOICES`, `TRANSCRIPT_REMOVE_FILLERS`, `EXPORT_LINK_SECONDS`,
 `RETENTION_AUDIO_DAYS`, `RETENTION_MEETING_DAYS`, `RETENTION_EXPORT_DAYS`, `KEEP_CHUNK_FILES`,
 `BACKUP_INTERVAL_HOURS`, `BACKUP_KEEP_DAYS`.
 

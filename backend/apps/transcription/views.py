@@ -10,7 +10,7 @@ from apps.core import audit
 from apps.recordings.services import broadcast, recording_summary
 from apps.recordings.views import get_meeting
 
-from . import refine
+from . import model_check, refine
 from .pipeline import serialize_segment
 from .serializers import SegmentEditSerializer, TranscriptSegmentSerializer
 
@@ -109,5 +109,47 @@ class RefineView(APIView):
         if reason or not refine.start_refinement(meeting):
             raise ValidationError({"detail": reason or "Refinement could not be started."})
         audit.record(request, "transcript.refine", target=meeting)
+        meeting.refresh_from_db()
+        return Response(recording_summary(meeting), status=status.HTTP_202_ACCEPTED)
+
+
+class TranscriptionModelsView(APIView):
+    """
+    GET /api/transcription/models/ - Whisper models installed on this server that a person can pick
+    for one run (re-transcribe a meeting, transcribe an uploaded file). Only the local model cache is
+    checked; nothing is downloaded.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        models = [m for m in model_check.installed_whisper_models() if m["installed"]]
+        default = next((m["name"] for m in models if m["final_default"]), models[0]["name"] if models else None)
+        return Response({"models": models, "default": default})
+
+
+class RetranscribeView(APIView):
+    """
+    POST /api/meetings/{id}/retranscribe/ {"model": "large-v3"} - transcribe the whole recording again
+    with the chosen Whisper model, then match speakers across the meeting like refinement does.
+    The model must be installed on this server. Manual edits are kept.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, meeting_id):
+        meeting = get_meeting(request, meeting_id, edit=True)
+        name = str(request.data.get("model") or "").strip()
+        if not name:
+            raise ValidationError({"model": "Choose a model."})
+        choices = {m["name"]: m["installed"] for m in model_check.installed_whisper_models()}
+        if name not in choices:
+            raise ValidationError({"model": f"'{name}' is not one of the models offered on this server."})
+        if not choices[name]:
+            raise ValidationError({"model": model_check.missing_whisper_message(name)})
+        reason = refine.can_start(meeting)
+        if reason or not refine.start_refinement(meeting, name, force_transcribe=True):
+            raise ValidationError({"detail": reason or "Re-transcription could not be started."})
+        audit.record(request, "transcript.retranscribe", target=meeting, metadata={"model": name})
         meeting.refresh_from_db()
         return Response(recording_summary(meeting), status=status.HTTP_202_ACCEPTED)

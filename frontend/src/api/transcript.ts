@@ -1,5 +1,5 @@
 import { api } from './client'
-import type { RecordingSummary, TranscriptSegment } from './types'
+import type { RecordingSummary, TranscriptionModels, TranscriptSegment } from './types'
 
 export const transcriptApi = {
   list: (meetingId: string, after?: number) =>
@@ -17,6 +17,11 @@ export const transcriptApi = {
       .then((r) => fromEvent({ ...r.data, event: 'transcript.segment' })),
   /** Run post-meeting refinement again (manual edits are kept). */
   refine: (meetingId: string) => api.post<RecordingSummary>(`/meetings/${meetingId}/refine/`).then((r) => r.data),
+  /** Transcribe the whole recording again with the chosen Whisper model (manual edits are kept). */
+  retranscribe: (meetingId: string, model: string) =>
+    api.post<RecordingSummary>(`/meetings/${meetingId}/retranscribe/`, { model }).then((r) => r.data),
+  /** Whisper models installed on the server. */
+  models: () => api.get<TranscriptionModels>('/transcription/models/').then((r) => r.data),
 }
 
 /** Segment as pushed over the meeting WebSocket. */

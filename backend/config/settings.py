@@ -290,6 +290,9 @@ WHISPER_COMPUTE_TYPE = env("WHISPER_COMPUTE_TYPE", "")
 WHISPER_CPU_THREADS = env_int("WHISPER_CPU_THREADS", 0)  # 0 = all cores
 WHISPER_BEAM_SIZE = env_int("WHISPER_BEAM_SIZE", 5)
 WHISPER_DOWNLOAD_ROOT = env("WHISPER_DOWNLOAD_ROOT", "")  # default: Hugging Face cache (HF_HOME)
+# Whisper models a person may pick for one run (re-transcribe a meeting, transcribe an uploaded file).
+# Only those installed in the models volume are offered; WHISPER_MODEL and REFINE_WHISPER_MODEL always count.
+WHISPER_MODEL_CHOICES = env_list("WHISPER_MODEL_CHOICES", "tiny,base,small,medium,large-v2,large-v3")
 ASR_LANGUAGES = env_list("ASR_LANGUAGES", "en,hi")
 ASR_MIXED_LANGUAGE_THRESHOLD = float(env("ASR_MIXED_LANGUAGE_THRESHOLD", "0.2"))
 ASR_MIN_WINDOW_SECONDS = float(env("ASR_MIN_WINDOW_SECONDS", "6"))
