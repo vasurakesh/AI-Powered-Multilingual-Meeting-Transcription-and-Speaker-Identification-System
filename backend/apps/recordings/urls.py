@@ -2,6 +2,7 @@ from django.urls import path
 
 from .views import (
     ChunkListCreateView,
+    DictationCreateView,
     RecordingControlView,
     RecordingStatusView,
     UploadCompleteView,
@@ -20,6 +21,7 @@ urlpatterns = [
         for action in ("start", "pause", "resume", "stop")
     ],
     path("meetings/<uuid:meeting_id>/chunks/", ChunkListCreateView.as_view(), name="recording-chunks"),
+    path("dictations/", DictationCreateView.as_view(), name="dictation-create"),
     path("uploads/", UploadCreateView.as_view(), name="upload-create"),
     path("uploads/<uuid:meeting_id>/", UploadPartView.as_view(), name="upload-part"),
     path("uploads/<uuid:meeting_id>/complete/", UploadCompleteView.as_view(), name="upload-complete"),

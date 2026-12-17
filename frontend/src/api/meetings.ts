@@ -10,7 +10,7 @@ export interface MeetingFilters {
   transcript?: string
   /** Speaker name, or "Person 3". */
   speaker?: string
-  /** "upload" for uploaded audio files only. */
+  /** "upload" or "dictation" for those only, "all" for everything. Dictations are left out by default. */
   source?: string
   page?: number
 }

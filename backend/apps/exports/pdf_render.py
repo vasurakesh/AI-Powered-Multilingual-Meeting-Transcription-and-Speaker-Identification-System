@@ -27,7 +27,7 @@ def _rgb(hex_colour: str) -> tuple[int, int, int]:
 
 
 class TranscriptPDF(FPDF):
-    def __init__(self, title: str):
+    def __init__(self, title: str, subject: str = "Meeting transcript"):
         super().__init__(format="A4")
         self.doc_title = title
         self.set_margins(18, 16, 18)
@@ -42,7 +42,7 @@ class TranscriptPDF(FPDF):
         self.set_fallback_fonts(list(FALLBACK_FONTS), exact_match=False)
         self.set_text_shaping(True)
         self.set_title(title)
-        self.set_subject("Meeting transcript")
+        self.set_subject(subject)
         self.set_creator("MeetScribe")
 
     def footer(self):
@@ -59,10 +59,11 @@ class TranscriptPDF(FPDF):
 
 
 def render_pdf(doc: TranscriptDocument) -> bytes:
-    pdf = TranscriptPDF(doc.title)
+    pdf = TranscriptPDF(doc.title, doc.kind)
     pdf.add_page()
 
-    pdf.text_line(f"MEETING TITLE: {doc.title}", 15, "B", height=8)
+    label = "DICTATION" if doc.is_dictation else "MEETING TITLE"
+    pdf.text_line(f"{label}: {doc.title}", 15, "B", height=8)
     details = [("DATE", doc.date_text)]
     if doc.time_text:
         details.append(("TIME", doc.time_text))
@@ -74,6 +75,19 @@ def render_pdf(doc: TranscriptDocument) -> bytes:
     if doc.description:
         pdf.ln(1)
         pdf.text_line(doc.description, 9.5, "I", colour="616161")
+
+    if doc.is_dictation:
+        pdf.ln(5)
+        pdf.text_line("TEXT", 12, "B", height=7)
+        for para in doc.paragraphs():
+            pdf.ln(2)
+            if doc.bilingual and any(line.show_original for line in para):
+                pdf.text_line(doc.join(line.original_text for line in para), 10.5, height=5.8)
+                pdf.ln(1)
+                pdf.text_line(doc.join(line.english for line in para), 10, "I", "424242", height=5.6)
+            else:
+                pdf.text_line(doc.join(line.english for line in para), 10.5, height=5.8)
+        return bytes(pdf.output())
 
     if doc.speakers:
         pdf.ln(4)

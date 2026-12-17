@@ -9,11 +9,12 @@ FOOTER = "Speakers are distinguished by voice only; names are labels given by me
 
 
 def header_lines(doc: TranscriptDocument) -> list[str]:
-    lines = [f"MEETING TITLE: {doc.title}", f"DATE: {doc.date_text}"]
+    label = "DICTATION" if doc.is_dictation else "MEETING TITLE"
+    lines = [f"{label}: {doc.title}", f"DATE: {doc.date_text}"]
     if doc.time_text:
         lines.append(f"TIME: {doc.time_text}")
     lines.append(f"DURATION: {doc.duration_text}")
-    if doc.speakers:
+    if doc.speakers and not doc.is_dictation:
         lines.append("SPEAKERS: " + ", ".join(s.heading for s in doc.speakers))
     if doc.languages:
         lines.append("LANGUAGES: " + ", ".join(doc.languages))
@@ -26,6 +27,16 @@ def render_txt(doc: TranscriptDocument) -> bytes:
     if doc.description:
         out += ["", doc.description]
     out.append("")
+    if doc.is_dictation:
+        for para in doc.paragraphs():
+            out.append("")
+            if doc.bilingual and any(line.show_original for line in para):
+                out.append(doc.join(line.original_text for line in para))
+                out.append(f"(English) {doc.join(line.english for line in para)}")
+            else:
+                out.append(doc.join(line.english for line in para))
+        out.append("")
+        return "\r\n".join(out).encode("utf-8-sig")
     for turn in doc.turns:
         out.append("")
         out.append(turn.speaker.heading)

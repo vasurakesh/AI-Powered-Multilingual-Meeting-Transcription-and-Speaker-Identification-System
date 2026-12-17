@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import generics, status
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.parsers import MultiPartParser
@@ -8,7 +9,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core import audit
-from apps.meetings.models import Meeting
+from apps.meetings.models import Meeting, MeetingSource
 from apps.meetings.serializers import MeetingSerializer
 
 from . import services
@@ -17,6 +18,7 @@ from .models import AudioUpload
 from .serializers import (
     AudioChunkSerializer,
     ChunkUploadSerializer,
+    DictationCreateSerializer,
     StartSerializer,
     StopSerializer,
     UploadCreateSerializer,
@@ -178,3 +180,32 @@ class UploadCompleteView(APIView):
         audit.record(request, "upload.completed", target=meeting, metadata={"file": upload.file_name})
         meeting.refresh_from_db()
         return Response(services.recording_summary(meeting), status=status.HTTP_202_ACCEPTED)
+
+
+class DictationCreateView(APIView):
+    """
+    POST /api/dictations/ {"title"?, "transcription_mode"?}
+    A dictation is a one-person recording with no meeting details to fill in. It is stored as a
+    meeting (source=dictation, one speaker), so live transcription, refinement and downloads are
+    the meeting ones. Record it with the usual /api/meetings/{id}/recording/ and chunk endpoints.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        data = DictationCreateSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        now = timezone.now()
+        title = data.validated_data["title"].strip() or f"Dictation {timezone.localtime(now):%d %b %Y %H:%M}"
+        meeting = Meeting.objects.create(
+            meeting_title=title[:255],
+            meeting_date=now,
+            expected_participants=1,
+            max_speakers=1,
+            transcription_mode=data.validated_data["transcription_mode"],
+            source=MeetingSource.DICTATION,
+            recording_consent=True,  # the person recording is the only speaker
+            created_by=request.user,
+        )
+        audit.record(request, "dictation.created", target=meeting)
+        return Response(MeetingSerializer(meeting, context={"request": request}).data, status=status.HTTP_201_CREATED)

@@ -321,19 +321,22 @@ export function useMeetingRecording(meetingId: string) {
 
   // ---- controls ---------------------------------------------------------------
   const start = useCallback(
-    async (consent: boolean) => {
+    /** `useDeviceId` overrides the chosen microphone (the dictation page picks it before the session exists). */
+    async (consent: boolean, useDeviceId?: string) => {
       setError(null)
       setLocal('starting')
+      const device = useDeviceId ?? deviceId
+      if (useDeviceId !== undefined) setDeviceId(useDeviceId)
       try {
         await requestPersistentStorage()
         // Make sure the microphone works before telling the server the meeting is recording.
-        await checkMicrophone(deviceId || undefined)
+        await checkMicrophone(device || undefined)
         if (meeting?.recording_status === 'not_started') {
           const res = await recordingApi.start(meetingId, consent)
           setMeeting(res.meeting)
           setSummary(res.recording)
         }
-        const rec = await beginTake(deviceId)
+        const rec = await beginTake(device)
         if (meeting?.recording_status === 'paused' || summary?.recording_status === 'paused') {
           // Continuing an interrupted, paused meeting: resume on the server too.
           const res = await recordingApi.resume(meetingId).catch(() => null)

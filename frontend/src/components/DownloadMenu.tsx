@@ -100,16 +100,19 @@ export function DownloadMenu({ meeting, mode, hasTranscript = true, compact = fa
             <ToggleButton value="english">English</ToggleButton>
             <ToggleButton value="original_and_english">Original + English</ToggleButton>
           </ToggleButtonGroup>
-          <ToggleButtonGroup
-            size="small"
-            exclusive
-            value={timestamps}
-            onChange={(_, v) => v && setTimestamps(v)}
-            aria-label="Timestamps"
-          >
-            <ToggleButton value="clock">Time of day</ToggleButton>
-            <ToggleButton value="elapsed">Since start</ToggleButton>
-          </ToggleButtonGroup>
+          {/* A dictation is written as plain paragraphs, without timestamps. */}
+          {meeting.source !== 'dictation' && (
+            <ToggleButtonGroup
+              size="small"
+              exclusive
+              value={timestamps}
+              onChange={(_, v) => v && setTimestamps(v)}
+              aria-label="Timestamps"
+            >
+              <ToggleButton value="clock">Time of day</ToggleButton>
+              <ToggleButton value="elapsed">Since start</ToggleButton>
+            </ToggleButtonGroup>
+          )}
         </Box>
         {TRANSCRIPT.map((t) => item(t, hasTranscript))}
         {!hasTranscript && (

@@ -119,9 +119,15 @@ export default function MeetingLivePage() {
   return (
     <Stack spacing={2}>
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-        <Button component={Link} to="/meetings" startIcon={<ArrowBackIcon />} size="small">
-          Meetings
-        </Button>
+        {m.source === 'dictation' ? (
+          <Button component={Link} to={`/dictation/${m.meeting_id}`} startIcon={<ArrowBackIcon />} size="small">
+            Dictation
+          </Button>
+        ) : (
+          <Button component={Link} to="/meetings" startIcon={<ArrowBackIcon />} size="small">
+            Meetings
+          </Button>
+        )}
         <Box sx={{ flexGrow: 1, minWidth: 0 }}>
           <Typography variant="h5" noWrap>
             {m.meeting_title}

@@ -39,6 +39,7 @@ class TranscriptionMode(models.TextChoices):
 class MeetingSource(models.TextChoices):
     RECORDING = "recording", "Recorded in the browser"
     UPLOAD = "upload", "Uploaded audio file"
+    DICTATION = "dictation", "Dictation (one speaker)"
 
 
 class MeetingQuerySet(models.QuerySet):

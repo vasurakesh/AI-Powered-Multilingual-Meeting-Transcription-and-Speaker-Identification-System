@@ -18,11 +18,13 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from django.conf import settings
 from django.utils import timezone
 
-from apps.meetings.models import Meeting, TranscriptionMode
+from apps.meetings.models import Meeting, MeetingSource, TranscriptionMode
 from apps.speakers.services import turn_counts
 from apps.transcription.models import TranscriptSegment
 
 LANGUAGE_NAMES = {"en": "English", "hi": "Hindi"}
+# Dictation: a pause this long (seconds) starts a new paragraph.
+PARAGRAPH_GAP_SECONDS = 2.5
 
 
 def language_name(code: str) -> str:
@@ -114,6 +116,29 @@ class TranscriptDocument:
     @property
     def lines(self) -> list[Line]:
         return [line for turn in self.turns for line in turn.lines]
+
+    @property
+    def is_dictation(self) -> bool:
+        """One person dictating: written as plain paragraphs, without speaker headings."""
+        return self.meeting.source == MeetingSource.DICTATION
+
+    @property
+    def kind(self) -> str:
+        return "Dictation" if self.is_dictation else "Meeting transcript"
+
+    def paragraphs(self, gap: float = PARAGRAPH_GAP_SECONDS) -> list[list[Line]]:
+        """Lines joined into paragraphs, a new one after a pause of `gap` seconds or longer (dictation)."""
+        out: list[list[Line]] = []
+        for line in self.lines:
+            if out and line.start - out[-1][-1].end < gap:
+                out[-1].append(line)
+            else:
+                out.append([line])
+        return out
+
+    @staticmethod
+    def join(texts) -> str:
+        return " ".join(t.strip() for t in texts if t and t.strip())
 
     @property
     def bilingual(self) -> bool:

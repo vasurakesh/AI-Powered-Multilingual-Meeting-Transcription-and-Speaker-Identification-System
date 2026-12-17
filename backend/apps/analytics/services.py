@@ -14,13 +14,15 @@ from datetime import date
 from django.db.models import Count, F, Q, Sum, Window
 from django.db.models.functions import Lag, TruncMonth
 
-from apps.meetings.models import Meeting
+from apps.meetings.models import Meeting, MeetingSource
 from apps.speakers.models import Speaker
 from apps.transcription.models import TranscriptSegment
 
 
 def visible_meetings(user, date_from: date | None = None, date_to: date | None = None):
-    qs = Meeting.objects.filter(pk__in=Meeting.objects.visible_to(user).values("pk"))
+    qs = Meeting.objects.filter(pk__in=Meeting.objects.visible_to(user).values("pk")).exclude(
+        source=MeetingSource.DICTATION
+    )
     if date_from:
         qs = qs.filter(meeting_date__date__gte=date_from)
     if date_to:
