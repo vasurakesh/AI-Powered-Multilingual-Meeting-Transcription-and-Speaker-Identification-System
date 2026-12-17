@@ -34,7 +34,7 @@ def test_other_load_errors_are_not_reworded(fresh_engine, monkeypatch):
         engine.get_model()
 
 
-def test_status_lists_each_configured_model(monkeypatch, settings):
+def test_status_lists_each_configured_model(monkeypatch, settings, tmp_path):
     settings.ASR_ENABLED = True
     settings.WHISPER_MODEL = "small"
     settings.REFINE_ENABLED = True
@@ -43,12 +43,20 @@ def test_status_lists_each_configured_model(monkeypatch, settings):
     settings.DIARIZATION_ENABLED = True
     monkeypatch.setattr(model_check, "whisper_model_path", lambda name: "/m" if name == "small" else None)
     monkeypatch.setattr(model_check, "embedding_model_path", lambda repo: "/e")
+    settings.MINUTES_MODEL = "Qwen/Qwen3-4B-Instruct-2507"
+    settings.MODELS_ROOT = tmp_path
     rows = model_check.status()
     assert [(r["use"], r["name"], r["installed"]) for r in rows] == [
         ("Live transcript", "small", True),
         ("Final transcript", "medium", False),
         ("Speaker identification", settings.DIARIZATION_EMBEDDING_MODEL, True),
+        ("Minutes of Meeting", "Qwen/Qwen3-4B-Instruct-2507", False),
     ]
+    model = tmp_path / "llm" / "Qwen3-4B-Instruct-2507"
+    model.mkdir(parents=True)
+    (model / "model.bin").write_bytes(b"x")
+    (model / "tokenizer.json").write_text("{}")
+    assert model_check.status()[-1]["installed"] is True
 
 
 def test_installed_whisper_models_include_configured_ones(monkeypatch, settings):

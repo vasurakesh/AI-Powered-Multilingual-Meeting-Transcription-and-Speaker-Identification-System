@@ -19,6 +19,7 @@ is the CUDA image and the models. Check the real size with `du -sh`.
 | Precision | automatic | P6000 cards cannot run Whisper in float16. The app picks `int8_float32` on them by itself. |
 | GPU 0 | live transcription (`asr-worker`) | Always free for live meetings. |
 | GPU 1 | live transcription and final pass (`asr-worker-2`) | Takes live work when GPU 0 is busy (several meetings at once) and does every final pass. |
+| `MINUTES_MODEL` | `Qwen/Qwen3-4B-Instruct-2507` (default) | Generate MoM. Runs on GPU 1 with the final pass, in `int8_float32`; it needs about 5 GB of GPU memory next to `large-v3`. |
 
 Do not use `turbo` or `large-v3-turbo`, because they cannot translate Hindi to English. These
 GPU settings have not been measured on a P6000 yet. After installing, check the speed with
@@ -39,6 +40,8 @@ GPU=1 GPUS=2 WHISPER_MODEL=medium REFINE_WHISPER_MODEL=large-v3 EXTRA_WHISPER_MO
 
 The script ends by checking the models with the network switched off, exactly as the
 server will use them. `small` is included so you can switch to it without another bundle.
+The bundle also includes the Minutes of Meeting model (Qwen3-4B-Instruct-2507, about 4 GB).
+Converting it needs about 16 GB of RAM on the online PC; add `MINUTES_MODEL=none` to leave it out.
 
 Next, download the NVIDIA Container Toolkit packages, which let Docker use the GPUs. These are
 NVIDIA's official repository commands, run on Ubuntu 22.04:
@@ -133,6 +136,8 @@ sudo docker compose exec asr-worker python manage.py download_models
 # Each worker lists its models and later shows "Loading Whisper model … on cuda (int8_float32)"
 sudo docker compose logs asr-worker | grep -E "Model ready|MODEL MISSING|Loading Whisper"
 sudo docker compose logs asr-worker-2 | grep -E "Model ready|MODEL MISSING|Loading Whisper"
+# After the first Generate MoM: "Loading minutes model … on cuda (int8_float32)"
+sudo docker compose logs asr-worker-2 | grep "minutes model"
 ```
 
 Open the application, record a short test meeting, and watch the GPUs while it runs:

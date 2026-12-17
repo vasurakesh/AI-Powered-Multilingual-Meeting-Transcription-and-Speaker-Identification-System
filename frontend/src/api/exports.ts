@@ -1,7 +1,7 @@
 import { api } from './client'
 import type { TranscriptionMode } from './types'
 
-export type ExportKind = 'pdf' | 'docx' | 'txt' | 'srt' | 'json' | 'wav' | 'mp3' | 'original'
+export type ExportKind = 'pdf' | 'docx' | 'txt' | 'srt' | 'json' | 'wav' | 'mp3' | 'original' | 'mom_xlsx' | 'mom_docx'
 export type TimestampStyle = 'clock' | 'elapsed'
 
 export interface MeetingExport {

@@ -33,6 +33,7 @@ import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import type { AudioStatus, TranscriptionMode } from '../api/types'
 import { DownloadMenu } from '../components/DownloadMenu'
+import { MinutesButton } from '../components/MinutesButton'
 import { ProcessingPanel } from '../components/ProcessingPanel'
 import { SpeakerList } from '../components/SpeakerList'
 import { SpeakersPanel } from '../components/SpeakersPanel'
@@ -135,6 +136,7 @@ export default function MeetingLivePage() {
             {m.start_time && ` · started ${formatDateTime(m.start_time)}`}
           </Typography>
         </Box>
+        <MinutesButton meeting={m} hasTranscript={r.segments.length > 0} onError={r.setError} />
         {(serverStatus === 'stopped' || r.segments.length > 0) && (
           <DownloadMenu meeting={m} mode={mode ?? m.transcription_mode} hasTranscript={r.segments.length > 0} />
         )}

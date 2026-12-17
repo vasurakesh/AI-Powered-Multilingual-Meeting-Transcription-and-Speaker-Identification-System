@@ -395,6 +395,40 @@ Checked in a real browser on a 64 s, 4-speaker English/Hindi meeting: all eight 
 downloaded from the meeting page; the PDF and DOCX open with correct Hindi, and the WAV
 (64.1 s), MP3 (64.2 s) and WebM play.
 
+## Minutes of Meeting (Generate MoM)
+
+When a meeting is transcribed and refined completely, the meeting page shows **Generate MoM**.
+It reads the final (English) transcript and lists the meeting's **Action Points** (tasks,
+requests, promises, follow-ups) and **Info Points** (facts, figures, decisions, updates,
+announcements) in a table:
+
+| S.No | Content | Category | Person | Date & Time |
+|---|---|---|---|---|
+| 1 | Vikram will send a formal reminder letter to Sharma Traders by Monday and copy the finance head. | Action Point | Vikram | Due: 21 Dec 2026 |
+| 2 | Line two was down for six hours on Tuesday due to a motor failure; it is running normally now. | Info Point | Person 3 | 17 Dec 2026, 2:32 PM |
+
+- **Person**: for an action point, who has to do it (the name used in the meeting, or the
+  speaker who offered); for an info point, the speaker who said it.
+- **Date & Time**: for an action point with a deadline, the deadline, worked out from the meeting
+  date ("by Monday", "tomorrow 5 pm", "20th December", "end of the month"); otherwise when the
+  point was said in the meeting.
+- The table can be corrected on the page (edit, add, delete rows) and downloaded as
+  **Excel (.xlsx)** or **Word (.docx)**, including the edits. If the transcript or speaker names
+  change later, the page says so and offers **Generate again**.
+
+The points are found by a local language model, **Qwen3-4B-Instruct-2507** (Apache 2.0),
+converted to int8 for CTranslate2, the engine that already runs Whisper. Nothing leaves the
+server. `scripts/offline-bundle.sh` downloads and converts it into the bundle (about 4 GB; the
+conversion needs about 16 GB of RAM on the online PC); `MINUTES_MODEL=none` leaves it out. It
+runs on the worker that makes the final transcript (`MINUTES_QUEUE`, `MINUTES_DEVICE`).
+
+Speed, measured on a 4-vCPU server without a GPU: a 26-turn, 600-word meeting took 3 minutes,
+so a one-hour meeting takes roughly 30–40 minutes on CPU. On a GPU it should take a minute or
+two (not measured). `MINUTES_MODEL=Qwen/Qwen2.5-1.5B-Instruct` is about 3× faster on CPU but
+found only half the points in the same test. If the model is not installed, Generate MoM still
+works with simple keyword rules and says so on the page; the System page shows whether the
+model is installed.
+
 ## What Phase 8 delivers: testing, search, analytics and operations
 
 **Measured results.** [docs/TESTING.md](docs/TESTING.md) records how the application was
@@ -501,12 +535,13 @@ On a PC **with** internet (Linux, macOS or Windows with WSL; Docker running):
 ```bash
 git clone <this repository> && cd <repository>
 WHISPER_MODEL=medium scripts/offline-bundle.sh /path/to/usb/meetscribe-offline
+# Includes the Minutes of Meeting model (MINUTES_MODEL, default Qwen/Qwen3-4B-Instruct-2507).
 # Optional: REFINE_WHISPER_MODEL=large-v3 to add a larger model for the final pass,
 #           EXTRA_WHISPER_MODELS="small large-v3" for more models to pick in Re-transcribe,
 #           GPU=1 to include the NVIDIA GPU worker image.
 ```
 
-The bundle (about 6–8 GB with `medium`) contains the Docker images, the AI models and the
+The bundle (about 10–12 GB with `medium` and the minutes model) contains the Docker images, the AI models and the
 application files. The script checks that the models load with networking disabled.
 
 On the offline server (Docker Engine 24+ with Compose v2 already installed):
@@ -675,13 +710,16 @@ npm run build
 | POST | `/api/uploads/` | user | Start transcribing a file: `{"file_name", "size_bytes", "whisper_model", "title"?, "max_speakers"?, "transcription_mode"?}`; returns the new meeting and `part_bytes` |
 | GET / PUT | `/api/uploads/{id}/?offset=N` | viewer / owner | Bytes received so far / the next part as the raw body (`application/octet-stream`); 409 with `received_bytes` if out of order |
 | POST | `/api/uploads/{id}/complete/` | owner/admin | All parts sent: convert and transcribe |
-| GET / POST | `/api/meetings/{id}/exports/` | viewer | List exports / request one: `{"file_type": "pdf", "mode": "original_and_english", "timestamps": "clock", "tz": "Asia/Kolkata"}` (200 when ready, 202 while building). Types: `pdf`, `docx`, `txt`, `srt`, `json`, `wav`, `mp3`, `original` |
+| GET / POST | `/api/meetings/{id}/exports/` | viewer | List exports / request one: `{"file_type": "pdf", "mode": "original_and_english", "timestamps": "clock", "tz": "Asia/Kolkata"}` (200 when ready, 202 while building). Types: `pdf`, `docx`, `txt`, `srt`, `json`, `wav`, `mp3`, `original`, `mom_xlsx`, `mom_docx` (Minutes of Meeting) |
+| GET / POST | `/api/meetings/{id}/minutes/` | viewer / owner | Minutes of Meeting with its items / generate them from the final transcript (202; progress in `progress`) |
+| POST | `/api/meetings/{id}/minutes/items/` | owner/admin | Add a row: `{"category": "action", "content": "…", "person": "…", "due_at": "…", "due_has_time": true}` |
+| PATCH / DELETE | `/api/meetings/{id}/minutes/items/{item_id}/` | owner/admin | Correct or remove a row |
 | GET | `/api/meetings/{id}/exports/{export_id}/` | viewer | Export status; `download_url` once ready |
 | GET | `/api/downloads/{token}/` | signed link | The file itself (link expires after `EXPORT_LINK_SECONDS`) |
 | GET | `/api/analytics/?date_from=&date_to=` | user | Totals, recording hours by month and per-meeting speakers/turns, for the meetings the user can see |
 | GET | `/api/analytics/meetings/{id}/` | viewer | Speaker-wise speaking time, share of the meeting, turns, average and longest turn |
 | GET | `/api/system/` | admin | Effective configuration, workers, waiting tasks and disk space |
-| WS | `/ws/meetings/{id}/?token=<access>` | viewer | Live `recording.status`, `transcript.segment`, `transcript.progress`, `speakers.updated`, `refine.progress` and `transcript.refined` events |
+| WS | `/ws/meetings/{id}/?token=<access>` | viewer | Live `recording.status`, `transcript.segment`, `transcript.progress`, `speakers.updated`, `refine.progress`, `transcript.refined` and `minutes.updated` events |
 | GET | `/api/audit-logs/` | admin | Audit trail |
 | GET | `/api/health/live/`, `/api/health/ready/` | anyone | Liveness / readiness (DB + Redis) |
 | WS | `/ws/ping/?token=<access>` | user | Authenticated WebSocket check |

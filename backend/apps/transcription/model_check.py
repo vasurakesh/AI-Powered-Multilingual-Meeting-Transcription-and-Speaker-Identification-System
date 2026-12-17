@@ -19,6 +19,9 @@ INSTALL_HINT = (
 )
 
 
+MINUTES_USE = "Minutes of Meeting"
+
+
 class ModelNotInstalled(RuntimeError):
     """A configured model is not in the local model cache and cannot be downloaded offline."""
 
@@ -102,4 +105,8 @@ def status() -> list[dict]:
         rows.append(
             {"use": "Speaker identification", "name": repo, "installed": embedding_model_path(repo) is not None}
         )
+    if settings.MINUTES_AI_ENABLED:
+        from apps.minutes import llm
+
+        rows.append({"use": MINUTES_USE, "name": settings.MINUTES_MODEL, "installed": llm.is_installed()})
     return rows

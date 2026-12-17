@@ -32,6 +32,7 @@ import { transcriptApi } from '../api/transcript'
 import type { Meeting, RecordingSummary, TranscriptionMode, WhisperModelOption } from '../api/types'
 import { MAX_UPLOAD_BYTES, sendFile, uploadsApi } from '../api/uploads'
 import { DownloadMenu } from '../components/DownloadMenu'
+import { MinutesButton } from '../components/MinutesButton'
 import { ProcessingChip } from '../components/StatusChip'
 import { formatDateTime } from '../lib/format'
 import { formatDuration } from '../recording/clock'
@@ -419,6 +420,7 @@ export default function UploadPage() {
                   >
                     Download Word
                   </Button>
+                  <MinutesButton meeting={meeting} hasTranscript />
                   <Button component={Link} to={`/meetings/${meeting.meeting_id}`} startIcon={<OpenInNewIcon />}>
                     Open transcript
                   </Button>
