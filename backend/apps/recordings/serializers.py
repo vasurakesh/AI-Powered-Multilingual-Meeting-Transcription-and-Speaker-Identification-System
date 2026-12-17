@@ -64,3 +64,10 @@ class UploadCreateSerializer(serializers.Serializer):
     transcription_mode = serializers.ChoiceField(
         choices=["english", "original_and_english"], required=False, default="original_and_english"
     )
+
+
+class DictationCreateSerializer(serializers.Serializer):
+    title = serializers.CharField(max_length=255, required=False, allow_blank=True, default="")
+    transcription_mode = serializers.ChoiceField(
+        choices=["english", "original_and_english"], required=False, default="original_and_english"
+    )

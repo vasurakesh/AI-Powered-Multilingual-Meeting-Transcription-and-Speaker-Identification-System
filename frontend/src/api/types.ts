@@ -59,7 +59,7 @@ export interface Meeting {
   updated_at: string
 }
 
-export type MeetingSource = 'recording' | 'upload'
+export type MeetingSource = 'recording' | 'upload' | 'dictation'
 
 export interface MeetingUploadInfo {
   file_name: string

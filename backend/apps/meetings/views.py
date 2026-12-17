@@ -7,7 +7,7 @@ from rest_framework.permissions import IsAuthenticated
 
 from apps.core import audit
 
-from .models import Meeting
+from .models import Meeting, MeetingSource
 from .permissions import MeetingAccess
 from .serializers import MeetingSerializer
 
@@ -17,7 +17,8 @@ class MeetingViewSet(viewsets.ModelViewSet):
     CRUD for meetings, looked up by the public `meeting_id` UUID.
     Users see meetings they own or that are shared with them; administrators see all.
     Query params: `search` (title), `date_from`, `date_to` (YYYY-MM-DD), `status`,
-    `source` (recording or upload), `transcript` (words said in the meeting, original or English) and `speaker`
+    `source` (recording, upload, dictation or all; dictations are left out unless asked for),
+    `transcript` (words said in the meeting, original or English) and `speaker`
     (a speaker's name, or "Person 3").
     """
 
@@ -38,8 +39,12 @@ class MeetingViewSet(viewsets.ModelViewSet):
             qs = qs.filter(meeting_date__date__gte=date_from)
         if (date_to := parse_date(params.get("date_to") or "")) is not None:
             qs = qs.filter(meeting_date__date__lte=date_to)
-        if source := params.get("source"):
-            qs = qs.filter(source=source)
+        source = params.get("source")
+        if source and source != "all":
+            qs = qs.filter(source__in=source.split(","))
+        elif not source and self.action == "list":
+            # Dictations have their own page; they are not meetings.
+            qs = qs.exclude(source=MeetingSource.DICTATION)
         if status := params.get("status"):
             qs = qs.filter(recording_status=status)
         if text := (params.get("transcript") or "").strip():

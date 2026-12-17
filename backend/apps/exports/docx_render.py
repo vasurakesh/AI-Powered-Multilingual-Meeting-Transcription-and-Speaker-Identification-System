@@ -41,12 +41,12 @@ def render_docx(doc: TranscriptDocument) -> bytes:
     normal.font.size = Pt(11)
     normal.element.get_or_add_rPr().get_or_add_rFonts().set(qn("w:cs"), COMPLEX_FONT)
     section = d.sections[0]
-    section.footer.paragraphs[0].text = FOOTER
+    section.footer.paragraphs[0].text = doc.title if doc.is_dictation else FOOTER
     for run in section.footer.paragraphs[0].runs:
         _font(run, 8, color=GREY)
 
     p = d.add_paragraph()
-    _font(p.add_run("MEETING TITLE: "), 14, bold=True)
+    _font(p.add_run("DICTATION: " if doc.is_dictation else "MEETING TITLE: "), 14, bold=True)
     _font(p.add_run(doc.title), 14)
     details = [("DATE", doc.date_text)]
     if doc.time_text:
@@ -62,6 +62,35 @@ def render_docx(doc: TranscriptDocument) -> bytes:
     if doc.description:
         _font(d.add_paragraph().add_run(doc.description), italic=True, color=GREY)
 
+    if doc.is_dictation:
+        _dictation_body(d, doc)
+    else:
+        _meeting_body(d, doc)
+
+    buffer = io.BytesIO()
+    d.core_properties.title = doc.title
+    d.core_properties.subject = doc.kind
+    d.save(buffer)
+    return buffer.getvalue()
+
+
+def _dictation_body(d, doc: TranscriptDocument) -> None:
+    heading = d.add_paragraph()
+    heading.paragraph_format.space_before = Pt(18)
+    _font(heading.add_run("TEXT"), 13, bold=True)
+    for para in doc.paragraphs():
+        p = d.add_paragraph()
+        p.paragraph_format.space_after = Pt(8)
+        if doc.bilingual and any(line.show_original for line in para):
+            _font(p.add_run(doc.join(line.original_text for line in para)))
+            p = d.add_paragraph()
+            p.paragraph_format.space_after = Pt(8)
+            _font(p.add_run(doc.join(line.english for line in para)), italic=True, color="424242")
+        else:
+            _font(p.add_run(doc.join(line.english for line in para)))
+
+
+def _meeting_body(d, doc: TranscriptDocument) -> None:
     if doc.speakers:
         d.add_paragraph()
         table = d.add_table(rows=1, cols=4)
@@ -98,9 +127,3 @@ def render_docx(doc: TranscriptDocument) -> bytes:
                 _font(p.add_run(line.english))
             if line.is_manually_edited:
                 _font(p.add_run("  (edited)"), 8, color=GREY)
-
-    buffer = io.BytesIO()
-    d.core_properties.title = doc.title
-    d.core_properties.subject = "Meeting transcript"
-    d.save(buffer)
-    return buffer.getvalue()

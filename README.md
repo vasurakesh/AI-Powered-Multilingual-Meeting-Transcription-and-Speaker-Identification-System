@@ -353,6 +353,21 @@ container, transcription on the speech worker (or the final-pass worker with
 does. Measured locally: a 460 MB WAV (40 min) uploaded in 2 s over the loopback and was
 converted in 7 s; a 78 s MP3 was transcribed with `small` on 4 vCPUs in 40 s.
 
+## Dictation (one person)
+
+**Dictation** in the side menu is a meeting without the meeting: press **Start dictation**, speak, and the
+words appear as text a few seconds after you say them (Hindi is translated to English, as in meetings).
+Pause and Resume work as in a meeting. Press **Stop** and the whole recording is transcribed again by the
+post-meeting refinement, with `REFINE_WHISPER_MODEL`. When the final text is ready it can be copied or
+downloaded as Word, PDF or TXT, written as plain paragraphs (a pause of 2.5 s or more starts a new one)
+without speaker headings or timestamps. **Edit text** opens it in the meeting editor for corrections.
+
+A dictation is stored as a meeting with `source=dictation` and one speaker (`POST /api/dictations/`), so
+it uses the same models, workers, recording endpoints and downloads; it needs nothing to be installed.
+Dictations are listed on the Dictation page only, not under Meetings or in Analytics
+(`GET /api/meetings/?source=dictation`, or `source=all` for everything). Microphone access needs HTTPS
+from other computers, as for meetings.
+
 ## What Phase 7 delivers: downloads and export
 
 Every finished meeting has a **Download** button on its page and a download icon in the
@@ -672,6 +687,7 @@ npm run build
 | PATCH | `/api/meetings/{id}/transcript/{segment_id}/` | owner/admin | Correct text: `{"original_text": "…", "english_text": "…"}` (automatic text kept) |
 | POST | `/api/meetings/{id}/transcript/{segment_id}/revert/` | owner/admin | Back to the automatic text |
 | POST | `/api/meetings/{id}/refine/` | owner/admin | Run post-meeting refinement again (edits are kept) |
+| POST | `/api/dictations/` | user | Start a dictation: `{"title"?, "transcription_mode"?}`; returns a one-speaker meeting (`source=dictation`) to record with the recording endpoints |
 | POST | `/api/uploads/` | user | Start transcribing a file: `{"file_name", "size_bytes", "whisper_model", "title"?, "max_speakers"?, "transcription_mode"?}`; returns the new meeting and `part_bytes` |
 | GET / PUT | `/api/uploads/{id}/?offset=N` | viewer / owner | Bytes received so far / the next part as the raw body (`application/octet-stream`); 409 with `received_bytes` if out of order |
 | POST | `/api/uploads/{id}/complete/` | owner/admin | All parts sent: convert and transcribe |
