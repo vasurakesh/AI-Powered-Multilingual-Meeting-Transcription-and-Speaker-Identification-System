@@ -1,6 +1,8 @@
 FROM python:3.12-slim-bookworm
 
+# MODELS_ROOT: the models volume (also where `download_models` puts the Minutes of Meeting model).
 ENV PYTHONDONTWRITEBYTECODE=1 \
+    MODELS_ROOT=/data/models \
     PYANNOTE_METRICS_ENABLED=0 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \

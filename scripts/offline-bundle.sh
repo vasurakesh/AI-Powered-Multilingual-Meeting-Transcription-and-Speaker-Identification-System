@@ -58,7 +58,7 @@ else
   MODEL_ARGS+=(--minutes-model "$MINUTES_MODEL")
 fi
 docker run --rm \
-  -e DJANGO_DEBUG=1 -e HF_HUB_OFFLINE=0 -e HF_HOME=/data/models/huggingface \
+  -e DJANGO_DEBUG=1 -e HF_HUB_OFFLINE=0 -e HF_HOME=/data/models/huggingface -e MODELS_ROOT=/data/models \
   -v "$OUT/models:/data/models" \
   meetscribe-backend:latest python manage.py download_models "${MODEL_ARGS[@]}"
 # Hugging Face writes some cache files as private (mode 600). Make the whole folder readable, so
@@ -66,7 +66,7 @@ docker run --rm \
 docker run --rm --user 0 -v "$OUT/models:/data/models" --entrypoint chmod meetscribe-backend:latest -R a+rX /data/models
 # Check the bundle works without the internet, exactly as the server will use it.
 docker run --rm --network none \
-  -e DJANGO_DEBUG=1 -e HF_HUB_OFFLINE=1 -e HF_HOME=/data/models/huggingface \
+  -e DJANGO_DEBUG=1 -e HF_HUB_OFFLINE=1 -e HF_HOME=/data/models/huggingface -e MODELS_ROOT=/data/models \
   -v "$OUT/models:/data/models:ro" \
   meetscribe-backend:latest python manage.py download_models "${MODEL_ARGS[@]}"
 
