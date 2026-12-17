@@ -26,7 +26,7 @@ from apps.recordings import storage
 from apps.recordings.ffmpeg import _run
 
 from . import document
-from .models import AUDIO_KINDS, TRANSCRIPT_KINDS, ExportKind, ExportStatus, MeetingExport
+from .models import AUDIO_KINDS, MINUTES_KINDS, TRANSCRIPT_KINDS, ExportKind, ExportStatus, MeetingExport
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +38,8 @@ EXTENSIONS = {
     ExportKind.JSON: "json",
     ExportKind.WAV: "wav",
     ExportKind.MP3: "mp3",
+    ExportKind.MOM_XLSX: "xlsx",
+    ExportKind.MOM_DOCX: "docx",
 }
 CONTENT_TYPES = {
     "pdf": "application/pdf",
@@ -51,6 +53,7 @@ CONTENT_TYPES = {
     "ogg": "audio/ogg",
     "m4a": "audio/mp4",
     "zip": "application/zip",
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 }
 DOWNLOAD_SALT = "exports.download"
 
@@ -63,7 +66,18 @@ class ExportError(ValueError):
 # Options and fingerprints
 
 
+def _zone_name(raw: dict) -> str:
+    tz = raw.get("tz") or settings.TIME_ZONE
+    try:
+        ZoneInfo(tz)
+    except (ZoneInfoNotFoundError, ValueError):
+        tz = settings.TIME_ZONE
+    return tz
+
+
 def normalise_options(meeting: Meeting, kind: str, raw: dict) -> dict:
+    if kind in MINUTES_KINDS:
+        return {"tz": _zone_name(raw)}
     if kind not in TRANSCRIPT_KINDS:
         return {}
     mode = raw.get("mode") or meeting.transcription_mode
@@ -72,18 +86,22 @@ def normalise_options(meeting: Meeting, kind: str, raw: dict) -> dict:
     timestamps = raw.get("timestamps") or "clock"
     if timestamps not in ("clock", "elapsed"):
         raise ExportError("timestamps must be 'clock' or 'elapsed'.")
-    tz = raw.get("tz") or settings.TIME_ZONE
-    try:
-        ZoneInfo(tz)
-    except (ZoneInfoNotFoundError, ValueError):
-        tz = settings.TIME_ZONE
-    return {"mode": mode, "timestamps": timestamps, "tz": tz}
+    return {"mode": mode, "timestamps": timestamps, "tz": _zone_name(raw)}
 
 
 def fingerprint(meeting: Meeting, kind: str, options: dict) -> str:
     """Changes whenever anything the file shows changes."""
     parts: dict = {"kind": kind, "options": options, "audio": [meeting.audio_file, meeting.audio_duration]}
-    if kind in TRANSCRIPT_KINDS:
+    if kind in MINUTES_KINDS:
+        minutes = getattr(meeting, "minutes", None)
+        items = minutes.items.aggregate(n=Count("id"), changed=Max("updated_at")) if minutes else {}
+        parts.update(
+            details=[meeting.meeting_title, str(meeting.meeting_date), str(meeting.start_time)],
+            minutes=[minutes.pk, str(minutes.updated_at), str(minutes.generated_at)] if minutes else None,
+            items=[items.get("n"), str(items.get("changed"))],
+            names=list(meeting.speakers.order_by("pk").values_list("pk", "speaker_code", "speaker_name")),
+        )
+    elif kind in TRANSCRIPT_KINDS:
         seg = meeting.segments.aggregate(n=Count("id"), changed=Max("updated_at"))
         spk = meeting.speakers.aggregate(n=Count("id"), changed=Max("updated_at"))
         parts.update(
@@ -144,6 +162,12 @@ def request_export(meeting: Meeting, kind: str, raw_options: dict, user) -> Meet
         raise ExportError("The recording is not available yet. It is ready a few seconds after the meeting is stopped.")
     if kind in TRANSCRIPT_KINDS and not meeting.segments.exists():
         raise ExportError("This meeting has no transcript yet.")
+    if kind in MINUTES_KINDS:
+        from apps.minutes.models import MeetingMinutes, MinutesStatus
+
+        minutes = MeetingMinutes.objects.filter(meeting=meeting).first()
+        if minutes is None or minutes.status != MinutesStatus.READY:
+            raise ExportError("Generate the Minutes of Meeting first.")
     options = normalise_options(meeting, kind, raw_options)
     fp = fingerprint(meeting, kind, options)
 
@@ -212,6 +236,9 @@ def build(export: MeetingExport) -> MeetingExport:
     if kind in TRANSCRIPT_KINDS:
         partial.write_bytes(render_transcript(meeting, kind, export.options))
         name = download_name(meeting, ext)
+    elif kind in MINUTES_KINDS:
+        partial.write_bytes(render_minutes(meeting, kind, export.options))
+        name = download_name(meeting, ext, " - MoM")
     elif kind == ExportKind.MP3:
         _encode_mp3(meeting, partial)
         name = download_name(meeting, "mp3")
@@ -247,6 +274,15 @@ def render_transcript(meeting: Meeting, kind: str, options: dict) -> bytes:
         ExportKind.JSON: render_json,
     }[kind]
     return renderer(doc)
+
+
+def render_minutes(meeting: Meeting, kind: str, options: dict) -> bytes:
+    from apps.minutes.models import MeetingMinutes
+    from apps.minutes.render import render_docx, render_xlsx
+
+    minutes = MeetingMinutes.objects.select_related("meeting").get(meeting=meeting)
+    renderer = render_xlsx if kind == ExportKind.MOM_XLSX else render_docx
+    return renderer(minutes, options.get("tz"))
 
 
 def _encode_mp3(meeting: Meeting, out: Path) -> None:

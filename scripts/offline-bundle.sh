@@ -11,6 +11,9 @@
 #   WHISPER_MODEL=medium          Whisper model for live transcription (default: medium)
 #   REFINE_WHISPER_MODEL=         optional second model for the final pass, e.g. large-v3
 #   EXTRA_WHISPER_MODELS="small"  more models to include, space separated
+#   MINUTES_MODEL=Qwen/Qwen3-4B-Instruct-2507
+#                                 language model for Generate MoM (converted for CTranslate2, about
+#                                 4 GB; converting it needs about 16 GB of RAM). MINUTES_MODEL=none leaves it out.
 #   GPU=1                         build the NVIDIA GPU variant (docker-compose.gpu.yml)
 #   GPUS=2                        with GPU=1: the server has two GPUs, one for live transcription
 #                                 and one for the final pass
@@ -21,6 +24,7 @@ OUT="$(mkdir -p "${1:-meetscribe-offline}" && cd "${1:-meetscribe-offline}" && p
 WHISPER_MODEL="${WHISPER_MODEL:-medium}"
 REFINE_WHISPER_MODEL="${REFINE_WHISPER_MODEL:-}"
 EXTRA_WHISPER_MODELS="${EXTRA_WHISPER_MODELS:-}"
+MINUTES_MODEL="${MINUTES_MODEL:-Qwen/Qwen3-4B-Instruct-2507}"
 
 cd "$ROOT"
 COMPOSE=(docker compose -f docker-compose.yml)
@@ -48,6 +52,11 @@ chmod 777 "$OUT/models"  # written by the image's unprivileged user
 MODEL_ARGS=(--model "$WHISPER_MODEL")
 [ -n "$REFINE_WHISPER_MODEL" ] && MODEL_ARGS+=(--model "$REFINE_WHISPER_MODEL")
 for m in $EXTRA_WHISPER_MODELS; do MODEL_ARGS+=(--model "$m"); done
+if [ "$MINUTES_MODEL" = "none" ]; then
+  MODEL_ARGS+=(--skip-minutes)
+else
+  MODEL_ARGS+=(--minutes-model "$MINUTES_MODEL")
+fi
 docker run --rm \
   -e DJANGO_DEBUG=1 -e HF_HUB_OFFLINE=0 -e HF_HOME=/data/models/huggingface \
   -v "$OUT/models:/data/models" \
@@ -80,6 +89,11 @@ cat > "$OUT/models.env" <<ENV
 WHISPER_MODEL=$WHISPER_MODEL
 REFINE_WHISPER_MODEL=$REFINE_WHISPER_MODEL
 ENV
+if [ "$MINUTES_MODEL" = "none" ]; then
+  echo "MINUTES_AI_ENABLED=false" >> "$OUT/models.env"
+else
+  echo "MINUTES_MODEL=$MINUTES_MODEL" >> "$OUT/models.env"
+fi
 if [ "${GPU:-0}" = "1" ]; then
   echo "COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml" >> "$OUT/models.env"
   if [ "${GPUS:-1}" -ge 2 ]; then

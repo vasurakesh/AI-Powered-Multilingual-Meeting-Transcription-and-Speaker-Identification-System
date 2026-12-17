@@ -23,7 +23,7 @@ case "$1" in
         # Check the Whisper and speaker models in the models volume (and download missing ones
         # when HF_HUB_OFFLINE=0). The worker starts either way so recording is never affected.
         if [ "${ASR_ENABLED:-true}" != "false" ]; then
-          python manage.py download_models || echo "AI models are missing (see above): transcription will fail until they are installed."
+          python manage.py download_models || echo "AI models are missing (see above): what needs them (transcription, speakers, Minutes of Meeting) fails until they are installed."
         fi
         ;;
     esac

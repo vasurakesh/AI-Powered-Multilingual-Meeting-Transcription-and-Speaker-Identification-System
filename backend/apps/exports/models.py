@@ -15,10 +15,14 @@ class ExportKind(models.TextChoices):
     WAV = "wav", "Recording (WAV)"
     MP3 = "mp3", "Recording (MP3)"
     ORIGINAL = "original", "Original browser recording"
+    # Minutes of Meeting (apps.minutes)
+    MOM_XLSX = "mom_xlsx", "Minutes of Meeting (Excel)"
+    MOM_DOCX = "mom_docx", "Minutes of Meeting (Word)"
 
 
 TRANSCRIPT_KINDS = {ExportKind.PDF, ExportKind.DOCX, ExportKind.TXT, ExportKind.SRT, ExportKind.JSON}
 AUDIO_KINDS = {ExportKind.WAV, ExportKind.MP3, ExportKind.ORIGINAL}
+MINUTES_KINDS = {ExportKind.MOM_XLSX, ExportKind.MOM_DOCX}
 
 
 class ExportStatus(models.TextChoices):

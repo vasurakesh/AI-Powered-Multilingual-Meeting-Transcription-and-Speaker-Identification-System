@@ -3,6 +3,8 @@ import { useEffect, useState } from 'react'
 import { errorMessage } from '../api/client'
 import { systemApi, type SystemOverview } from '../api/system'
 
+const MINUTES_USE = 'Minutes of Meeting'
+
 const LANGUAGE_NAMES: Record<string, string> = { en: 'English', hi: 'Hindi' }
 
 function Section({ title, rows }: { title: string; rows: [string, React.ReactNode][] }) {
@@ -51,15 +53,22 @@ export default function SystemPage() {
       </Box>
       {error && <Alert severity="error">{error}</Alert>}
       {!data && !error && <LinearProgress />}
-      {data && data.models.some((m) => !m.installed) && (
+      {data && data.models.some((m) => !m.installed && m.use !== MINUTES_USE) && (
         <Alert severity="error">
           {data.models
-            .filter((m) => !m.installed)
+            .filter((m) => !m.installed && m.use !== MINUTES_USE)
             .map((m) => `${m.name} (${m.use.toLowerCase()})`)
             .join(', ')}{' '}
-          {data.models.filter((m) => !m.installed).length > 1 ? 'are' : 'is'} not installed, so meetings cannot be
-          transcribed. Copy the models from the offline bundle (scripts/offline-install.sh), then restart the asr-worker
-          container.
+          {data.models.filter((m) => !m.installed && m.use !== MINUTES_USE).length > 1 ? 'are' : 'is'} not installed, so
+          meetings cannot be transcribed. Copy the models from the offline bundle (scripts/offline-install.sh), then
+          restart the asr-worker container.
+        </Alert>
+      )}
+      {data?.models.some((m) => !m.installed && m.use === MINUTES_USE) && (
+        <Alert severity="warning">
+          The Minutes of Meeting model ({data.models.find((m) => m.use === MINUTES_USE)?.name}) is not installed, so
+          Generate MoM uses simple keyword rules instead of the AI model. Install it from an offline bundle built with
+          scripts/offline-bundle.sh.
         </Alert>
       )}
       {data && (

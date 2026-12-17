@@ -68,6 +68,7 @@ INSTALLED_APPS = [
     "apps.speakers",
     "apps.exports",
     "apps.analytics",
+    "apps.minutes",
     "apps.evaluation",
 ]
 
@@ -352,7 +353,25 @@ os.environ["PYANNOTE_METRICS_ENABLED"] = "1" if env_bool("PYANNOTE_METRICS_ENABL
 # docker-compose.gpu.yml) does only the final pass, so neither worker has to swap models.
 REFINE_QUEUE = env("REFINE_QUEUE", "asr")
 
+# Minutes of Meeting (MoM): a local instruction-following model, run with CTranslate2 like Whisper,
+# finds the action points and information points in the final transcript. Offline: the model is
+# converted once by `python manage.py download_models` (scripts/offline-bundle.sh does this) into
+# MODELS_ROOT/llm/<name>. Without it, keyword rules make a simpler first draft.
+MINUTES_AI_ENABLED = env_bool("MINUTES_AI_ENABLED", True)
+# Hugging Face model (converted on download) or the path of a converted model. Qwen instruct models
+# (ChatML) are supported. Qwen3-4B-Instruct-2507 (Apache 2.0, 4 GB in int8) is accurate; on a CPU-only
+# server Qwen/Qwen2.5-1.5B-Instruct is about 4x faster but misses and misattributes more points.
+MINUTES_MODEL = env("MINUTES_MODEL", "Qwen/Qwen3-4B-Instruct-2507")
+MINUTES_DEVICE = env("MINUTES_DEVICE", WHISPER_DEVICE)
+MINUTES_COMPUTE_TYPE = env("MINUTES_COMPUTE_TYPE", "")  # empty = automatic, as for Whisper
+MINUTES_CHUNK_WORDS = env_int("MINUTES_CHUNK_WORDS", 1200)  # transcript words given to the model at a time
+MINUTES_MAX_NEW_TOKENS = env_int("MINUTES_MAX_NEW_TOKENS", 1500)
+MINUTES_KEEP_MODEL = env_bool("MINUTES_KEEP_MODEL", WHISPER_KEEP_MODELS)
+# Worker queue: by default the post-meeting pass queue (the second GPU when there is one).
+MINUTES_QUEUE = env("MINUTES_QUEUE", REFINE_QUEUE)
+
 CELERY_TASK_ROUTES = {
+    "minutes.generate_minutes": {"queue": MINUTES_QUEUE},
     "transcription.refine_meeting": {"queue": REFINE_QUEUE},
     "transcription.*": {"queue": "asr"},
 }

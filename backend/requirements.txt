@@ -30,3 +30,8 @@ python-docx>=1.1,<2
 fpdf2>=2.8,<3
 uharfbuzz>=0.40
 tzdata
+
+# Minutes of Meeting: Excel download, and converting the local language model for CTranslate2
+# (conversion runs once, in scripts/offline-bundle.sh; the server only runs the converted model)
+openpyxl>=3.1,<4
+transformers>=4.51,<6
